@@ -24,9 +24,9 @@ RAMDISK_OFFSET=0x04000000
 SECOND_OFFSET=0x00f00000
 TAGS_OFFSET=0x00000100
 
-# Last console= wins as /dev/console. tty0 last → fbcon once DRM registers.
-# Do not put ttyMSM0 first: a wrong UART (gemini BT port lesson) hangs
-# before UDC. fw_devlink=off avoids builtin suppliers stalling DWC3.
+# Last console= is /dev/console. tty0 last so fbcon shows kmsg on the
+# panel once simplefb (then msm) registers. ttyGS0 stays a console for ACM.
+# Do not put ttyMSM0 first. fw_devlink=off avoids DWC3 stall.
 CMDLINE="${CMDLINE:-console=ttyGS0,115200 console=tty0 ignore_loglevel loglevel=8 clk_ignore_unused pd_ignore_unused fw_devlink=off nokaslr root=/dev/disk/by-partlabel/userdata rootwait rw}"
 
 [[ -f "$KERNEL" ]] || { echo "missing $KERNEL — run scripts/build-kernel.sh first" >&2; exit 1; }

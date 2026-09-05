@@ -1,0 +1,13 @@
+diff --git a/drivers/gpu/drm/msm/msm_fbdev.c b/drivers/gpu/drm/msm/msm_fbdev.c
+index fd19995b1..e854e9884 100644
+--- a/drivers/gpu/drm/msm/msm_fbdev.c
++++ b/drivers/gpu/drm/msm/msm_fbdev.c
+@@ -140,6 +140,8 @@ int msm_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
+ 		ret = PTR_ERR(fbi->screen_buffer);
+ 		goto fail;
+ 	}
++	/* sys_imageblit refuses to draw without this; GEM vmap is kernel VA. */
++	fbi->flags |= FBINFO_VIRTFB;
+ 	fbi->screen_size = bo->size;
+ 	fbi->fix.smem_start = paddr;
+ 	fbi->fix.smem_len = bo->size;

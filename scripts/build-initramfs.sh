@@ -27,7 +27,7 @@ if [[ -d "$ROOT/rootfs-overlay" ]]; then
 	mkdir -p "$STAGING/overlay/etc/systemd/system/"{sysinit.target.wants,multi-user.target.wants,getty.target.wants}
 	mkdir -p "$STAGING/overlay/usr/local/sbin"
 
-	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh; do
+	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh vince-docker-prep.sh vince-wlan-start.sh; do
 		if [[ -f "$STAGING/overlay/usr/local/sbin/$f" ]]; then
 			chmod 755 "$STAGING/overlay/usr/local/sbin/$f"
 		fi
@@ -48,13 +48,21 @@ if [[ -d "$ROOT/rootfs-overlay" ]]; then
 	file "$STAGING/overlay/usr/local/sbin/vince-status"
 
 	# g_serial owns the UDC. Do not start configfs RNDIS.
+	# Mask serial-getty@ttyGS0: Requires=dev-ttyGS0.device timed out
+	# (90s) after skipping udev device coldplug and dropped the boot
+	# into emergency.target. Kernel console + initramfs kmsg copier
+	# already use ttyGS0.
 	ln -sfn /dev/null "$STAGING/overlay/etc/systemd/system/usb-gadget-rndis.service"
-	ln -sfn /lib/systemd/system/serial-getty@.service \
-		"$STAGING/overlay/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+	ln -sfn /dev/null "$STAGING/overlay/etc/systemd/system/serial-getty@ttyGS0.service"
+	rm -f "$STAGING/overlay/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
 	ln -sfn /lib/systemd/system/ssh.service \
 		"$STAGING/overlay/etc/systemd/system/multi-user.target.wants/ssh.service" 2>/dev/null || true
 	ln -sfn ../display-unblank.service \
-		"$STAGING/overlay/etc/systemd/system/multi-user.target.wants/display-unblank.service"
+		"$STAGING/overlay/etc/systemd/system/sysinit.target.wants/display-unblank.service"
+	ln -sfn ../vince-wlan-start.service \
+		"$STAGING/overlay/etc/systemd/system/sysinit.target.wants/vince-wlan-start.service"
+	# Socket-activate docker; do not block multi-user on dockerd.
+	rm -f "$STAGING/overlay/etc/systemd/system/multi-user.target.wants/docker.service"
 	# Own the panel with the HUD. Never start GNOME / GDM / tty1 getty.
 	ln -sfn /lib/systemd/system/multi-user.target \
 		"$STAGING/overlay/etc/systemd/system/default.target"
@@ -72,9 +80,13 @@ if [[ -f "$GPU_FW/a506_zap.mdt" ]]; then
 	for dest in "$STAGING/overlay/lib/firmware/qcom" "$STAGING/lib/firmware/qcom"; do
 		install -d "$dest/msm8953/xiaomi/vince"
 		install -m 644 "$GPU_FW/a506_zap.mdt" "$dest/msm8953/xiaomi/vince/"
-		for f in a506_zap.b00 a506_zap.b01 a506_zap.b02 a530_pm4.fw a530_pfp.fw; do
+		for f in a506_zap.b00 a506_zap.b01 a506_zap.b02; do
 			[[ -f "$GPU_FW/$f" ]] && install -m 644 "$GPU_FW/$f" \
 				"$dest/msm8953/xiaomi/vince/"
+		done
+		# adreno_request_fw() loads qcom/a530_pm4.fw (not the vince subdir).
+		for f in a530_pm4.fw a530_pfp.fw; do
+			[[ -f "$GPU_FW/$f" ]] && install -m 644 "$GPU_FW/$f" "$dest/"
 		done
 	done
 fi
@@ -109,6 +121,15 @@ if [[ -d "$MODDIR" ]]; then
 		install -D -m 644 "$WCN36XX" \
 			"$STAGING/overlay/lib/modules/$KVER/kernel/drivers/net/wireless/ath/wcn36xx/wcn36xx.ko"
 	fi
+fi
+
+# cfg80211 is builtin and looks up regulatory.db before userdata is mounted.
+REGDB="$ROOT/rootfs-overlay/lib/firmware/regulatory.db"
+if [[ -f "$REGDB" ]]; then
+	echo "==> Adding regulatory.db for builtin cfg80211"
+	install -d "$STAGING/lib/firmware"
+	install -m 644 "$REGDB" "$STAGING/lib/firmware/regulatory.db"
+	[[ -f "${REGDB}.p7s" ]] && install -m 644 "${REGDB}.p7s" "$STAGING/lib/firmware/regulatory.db.p7s"
 fi
 
 # PIL looks up /lib/firmware/wcnss.mdt; userdata copy is under qcom/.

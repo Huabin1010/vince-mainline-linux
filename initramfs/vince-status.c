@@ -1197,14 +1197,6 @@ static void sample_gpu(void)
 		discover_gpu_paths(&pct, &found);
 	if (gpu_busy_path[0] && try_gpu_path(gpu_busy_path, &pct))
 		found = 1;
-	else if (gpu_busy_path[0]) {
-		gpu_busy_path[0] = 0;
-		gpu_freq_path[0] = 0;
-		gpu_paths_done = 0;
-		discover_gpu_paths(&pct, &found);
-		if (gpu_busy_path[0] && try_gpu_path(gpu_busy_path, &pct))
-			found = 1;
-	}
 	if (gpu_freq_path[0]) {
 		long freq = read_long(gpu_freq_path);
 
@@ -4035,7 +4027,6 @@ static ssize_t write_all(int fd, const void *buf, size_t len)
 
 static void present(void)
 {
-	uint32_t z = 0;
 	const int tile = 32;
 	int y0, ntile = 0;
 
@@ -4094,8 +4085,6 @@ static void present(void)
 		if ((++ntile & 1) == 0)
 			drain_inputs();
 	}
-	if (!contact_armed)
-		ioctl(fb_fd, FBIO_WAITFORVSYNC, &z);
 }
 
 static void draw_signal(int x, int y, int sig)

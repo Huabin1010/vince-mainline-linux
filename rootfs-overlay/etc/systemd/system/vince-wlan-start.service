@@ -1,0 +1,18 @@
+[Unit]
+Description=Vince WCNSS Wi-Fi bring-up (MAC/NV then wcn36xx)
+DefaultDependencies=no
+After=systemd-udevd.service systemd-remount-fs.service
+Before=NetworkManager.service systemd-udev-trigger.service
+Wants=systemd-udevd.service systemd-remount-fs.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vince-wlan-start.sh
+TimeoutStartSec=25
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=sysinit.target

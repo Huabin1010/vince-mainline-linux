@@ -1,16 +1,19 @@
 [Unit]
 Description=Vince status HUD and Volume-Up reboot-fastboot
-After=local-fs.target systemd-udev-settle.service NetworkManager.service
-Wants=NetworkManager.service
-Conflicts=gdm.service gdm3.service display-manager.service
+DefaultDependencies=no
+After=systemd-udevd.service systemd-remount-fs.service
+Before=systemd-udev-trigger.service
+Wants=systemd-udevd.service systemd-remount-fs.service
+Conflicts=gdm.service gdm3.service display-manager.service shutdown.target
 
 [Service]
 Type=simple
 ExecStart=/usr/local/sbin/display-unblank.sh
 Restart=on-failure
-RestartSec=1
+RestartSec=2
+TimeoutStartSec=60
 StandardOutput=journal
 StandardError=journal
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=sysinit.target

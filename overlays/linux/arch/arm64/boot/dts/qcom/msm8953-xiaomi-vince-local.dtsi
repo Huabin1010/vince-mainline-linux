@@ -66,12 +66,40 @@
 	status = "disabled";
 };
 
+/* Sibling of lpass, not a child. Left enabled it deferred-probes forever
+ * (no mclk) and udev-trigger held sysinit for ~80s. */
+&lpass_codec {
+	status = "disabled";
+};
+
+&wcd_codec {
+	status = "disabled";
+};
+
+&ipa {
+	status = "disabled";
+};
+
+&i2c_2 {
+	status = "disabled";
+};
+
 &venus {
 	status = "disabled";
 };
 
-&gpu {
+/* Keep eMMC as mmc0. Empty SD slot (sdhc_2) probing first made the
+ * boot eMMC mmcblk1 and confused fstab / udev. */
+&sdhc_2 {
 	status = "disabled";
+};
+
+&gpu {
+	status = "okay";
+	/* Mainline Adreno looks up vdd/vddcx; GX GDSC already supplies the
+	 * core. Dummy regulators left GPU bound but under-powered. */
+	vdd-supply = <&pm8953_s3>;
+	vddcx-supply = <&pm8953_s3>;
 };
 
 /*
@@ -108,6 +136,11 @@
  * IRQ gpio65, reset gpio64. Probe only after the panel is up.
  */
 &i2c_3 {
+	/* BAM DMA is not up at probe ("tx channel not available"); PIO is enough
+	 * for the TDDI at 0x70 and keeps udev from waiting on BLSP. */
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+
 	touchscreen@70 {
 		compatible = "syna,rmi4-i2c";
 		reg = <0x70>;
@@ -156,9 +189,55 @@
 	/delete-property/ interrupts;
 	/delete-property/ interrupt-names;
 	/delete-property/ qcom,cabc;
+	default-brightness = <4095>;
+	max-brightness = <4095>;
+};
+
+/*
+ * Panel VSP/VSN. If the TD4310 module probes after the unused-regulator
+ * timeout, the kernel logs "ibb: disabling" and the aftermarket panel
+ * goes black with WLED still on (main boot 2026-09-06 ~35.8s).
+ */
+&ibb {
+	regulator-boot-on;
+	regulator-always-on;
+};
+
+&lab {
+	regulator-boot-on;
+	regulator-always-on;
+};
+
+/* simplefb must map LK splash RAM. Upstream vince.dts marks it no-map,
+ * so fbcon never gets a kernel VA and the panel stays on the static
+ * splash (no kmsg). Delete no-map; unbind before msm takes MDSS. */
+&cont_splash_mem {
+	/delete-property/ no-map;
 };
 
 / {
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer@90001000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x90001000 0x0 (1080 * 2160 * 3)>;
+			width = <1080>;
+			height = <2160>;
+			stride = <(1080 * 3)>;
+			format = "r8g8b8";
+			clocks = <&gcc GCC_MDSS_AHB_CLK>,
+				 <&gcc GCC_MDSS_AXI_CLK>,
+				 <&gcc GCC_MDSS_VSYNC_CLK>,
+				 <&gcc GCC_MDSS_MDP_CLK>,
+				 <&gcc GCC_MDSS_BYTE0_CLK>,
+				 <&gcc GCC_MDSS_PCLK0_CLK>,
+				 <&gcc GCC_MDSS_ESC0_CLK>;
+		};
+	};
+
 	i2c-sensors {
 		status = "disabled";
 	};

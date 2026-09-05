@@ -12,12 +12,13 @@
 Module.symvers
 modules.order
 
-# Editor
+# Editor / host caches
 *.swp
 *~
 .DS_Store
 __pycache__/
 *.pyc
+.cursor/
 
 # Secrets — do not commit
 root-password.md
@@ -42,6 +43,7 @@ firmware/vince/touch/**
 backup/vince/*.img
 backup/vince/logs/
 inventory/**/*.img
+inventory/**/*.log
 inventory/**/dmesg.txt
 inventory/**/journal-boot.txt
 inventory/**/*.mac.txt
@@ -51,9 +53,9 @@ inventory/**/*.tar.gz
 inventory/**/getprop.txt
 inventory/firmware/
 
-# Local scratch
+# Local scratch: ACM/dmesg captures, one-off dumps
 /tmp/
-.cursor/
+*.log
 
 # Sanitized Release copy of the live rootfs (built locally)
 /out/rootfs-release.ext4
