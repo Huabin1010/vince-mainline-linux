@@ -1,0 +1,27 @@
+lrwxrwxrwx  1 root root     29 2020-10-20 08:46 /proc/device-tree -> /sys/firmware/devicetree/base
+-r--------  1 root root 343522 1970-01-01 09:22 /sys/firmware/fdt
+
+/sys/firmware/devicetree/base:
+total 0
+-r--r--r--   1 root root  4 1970-01-01 09:22 #address-cells
+-r--r--r--   1 root root  4 1970-01-01 09:22 #size-cells
+drwxr-xr-x   2 root root  0 1970-01-01 09:22 aliases
+drwxr-xr-x   2 root root  0 1970-01-01 09:22 chosen
+-r--r--r--   1 root root 61 1970-01-01 09:22 compatible
+drwxr-xr-x  11 root root  0 1970-01-01 09:22 cpus
+drwxr-xr-x   5 root root  0 1970-01-01 09:22 energy-costs
+drwxr-xr-x   3 root root  0 1970-01-01 09:22 firmware
+-r--r--r--   1 root root  4 1970-01-01 09:22 interrupt-parent
+drwxr-xr-x   2 root root  0 1970-01-01 09:22 memory
+-r--r--r--   1 root root 40 1970-01-01 09:22 model
+-r--r--r--   1 root root  1 1970-01-01 09:22 name
+drwxr-xr-x   2 root root  0 1970-01-01 09:22 psci
+drwxr-xr-x   5 root root  0 1970-01-01 09:22 qcom,battery-data
+-r--r--r--   1 root root  8 1970-01-01 09:22 qcom,board-id
+-r--r--r--   1 root root  8 1970-01-01 09:22 qcom,msm-id
+-r--r--r--   1 root root  8 1970-01-01 09:22 qcom,msm-name
+drwxr-xr-x  18 root root  0 1970-01-01 09:22 reserved-memory
+drwxr-xr-x 234 root root  0 1970-01-01 09:22 soc
+drwxr-xr-x   2 root root  0 1970-01-01 09:22 vendor
+devicetree
+fdt

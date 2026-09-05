@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Local Vince tweaks for the first Linux 7.0 bring-up.
+ *
+ * USB gadget + eMMC only. gemini 7.0 hung when DWC3 waited on role/extcon,
+ * when builtin DRM fought the LK splash, and when pshold/IMEM were poked.
+ * Do not add IMEM reboot nodes.
+ */
+&usb3 {
+	dr_mode = "peripheral";
+	role-switch-default-mode = "peripheral";
+};
+
+&soc {
+	/* msm8953.dtsi ships qcom,pshold@4ab000. On gemini that MMIO
+	 * left ACM empty. PON reboot-bootloader does not need it. */
+	restart@4ab000 {
+		status = "disabled";
+	};
+
+	/*
+	 * SoC DT has no watchdog. Stock LK leaves KPSS WDT running;
+	 * without this node the kernel never pets it and ~10–30s later
+	 * BITE returns to fastboot. Same address as msm8937 / lk2nd.
+	 */
+	watchdog@b017000 {
+		compatible = "qcom,kpss-wdt";
+		reg = <0x0b017000 0x1000>;
+		clocks = <&sleep_clk>;
+	};
+};
+
+/* Modem / camera / video still stay off. WCNSS is a module (qcom_wcnss_pil)
+ * so g_serial owns the UDC first; display-unblank loads it after fb0. */
+&mpss {
+	status = "disabled";
+};
+
+&wcnss {
+	status = "okay";
+};
+
+/*
+ * wcn36xx leaves phy MAC at 00:00:00:00:00:00 without this; NetworkManager
+ * then marks wlan0 unavailable and HUD scan hangs on "正在扫描…".
+ * Factory MAC is 4x6 bytes in persist:/wlan_mac.bin (not in git).
+ * vince-wlan-prep.sh stages /lib/firmware/wlan/mac.bin before wcn36xx.
+ */
+&wcnss_wifi {
+	local-mac-address = [02 00 00 00 00 01];
+};
+
+&camss {
+	status = "disabled";
+};
+
+&cci {
+	status = "disabled";
+};
+
+&sound_card {
+	status = "disabled";
+};
+
+&lpass {
+	status = "disabled";
+};
+
+&venus {
+	status = "disabled";
+};
+
+&gpu {
+	status = "disabled";
+};
+
+/*
+ * Stock LK has no lk2nd panel picker. Lineage cmdline on this unit is
+ * qcom,mdss_dsi_td4310_ebbg_fhdplus_video_e7 (1080x2160@60, TE gpio24,
+ * RESET gpio61, WLED). Upstream uses placeholder "xiaomi,vince-panel".
+ * DRM_MSM stays a module so g_serial still probes first.
+ */
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	status = "okay";
+};
+
+&mdss_dsi0_phy {
+	status = "okay";
+};
+
+&panel {
+	compatible = "xiaomi,td4310-ebbg-fhdplus-e7";
+};
+
+&battery {
+	charge-full-design-microamp-hours = <4000000>;
+	voltage-min-design-microvolt = <3400000>;
+	voltage-max-design-microvolt = <4400000>;
+};
+
+/*
+ * This unit's TD4310 EBBG is TDDI. Lineage dump: 0x20 NACK,
+ * working node is synaptics_lansi,dsx-i2c @ 0x70 (lansi_dsx_v21),
+ * IRQ gpio65, reset gpio64. Probe only after the panel is up.
+ */
+&i2c_3 {
+	touchscreen@70 {
+		compatible = "syna,rmi4-i2c";
+		reg = <0x70>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		interrupts-extended = <&tlmm 65 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 64 GPIO_ACTIVE_LOW>;
+
+		vdd-supply = <&pm8953_l10>;
+		vio-supply = <&pm8953_l6>;
+
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&ts_int_active>;
+		pinctrl-1 = <&ts_int_suspend>;
+
+		syna,reset-delay-ms = <200>;
+		syna,startup-delay-ms = <200>;
+
+		rmi4-f01@1 {
+			reg = <0x01>;
+			syna,nosleep-mode = <1>;
+		};
+
+		rmi4-f12@12 {
+			reg = <0x12>;
+			syna,rezero-wait-ms = <20>;
+			syna,sensor-type = <1>;
+			touchscreen-size-x = <1080>;
+			touchscreen-size-y = <2160>;
+			touchscreen-x-mm = <69>;
+			touchscreen-y-mm = <122>;
+		};
+	};
+};
+
+&pmi8950_haptics {
+	status = "disabled";
+};
+
+/*
+ * gemini: LK leaves WLED CABC on; 7.0 OVP irq oops'd and ACM went empty.
+ * Keep the device, drop the irq and CABC until the panel is ours.
+ */
+&pmi8950_wled {
+	/delete-property/ interrupts;
+	/delete-property/ interrupt-names;
+	/delete-property/ qcom,cabc;
+};
+
+/ {
+	i2c-sensors {
+		status = "disabled";
+	};
+};

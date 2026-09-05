@@ -1,0 +1,80 @@
+[    0.000000] OF: reserved mem: initialized node wcnss_fw_region@0, compatible id removed-dma-pool
+[    0.000000] Kernel command line: quiet core_ctl_disable_cpumask=0-7 kpti=0 noirqdebug androidboot.hardware=qcom msm_rtb.filter=0x237 ehci-hcd.park=3 androidboot.bootdevice=7824900.sdhci earlycon=msm_hsl_uart,0x78af000 androidboot.usbconfigfs=true loop.max_part=16 androidboot.selinux=permissive buildvariant=userdebug androidboot.emmc=true androidboot.verifiedbootstate=orange androidboot.veritymode=enforcing androidboot.keymaster=1 ddr_sorting=undo androidboot.serialno=REDACTED androidboot.secureboot=1 androidboot.product.region=cn androidboot.bootloader=MSM8953_DAISY1.0_20191118220928 androidboot.baseband=msm mdss_mdp.panel=1:dsi:0:qcom,mdss_dsi_td4310_ebbg_fhdplus_video_e7:wpoint=00:1:none:cfg:single_dsi
+[    0.291317] platform a21b000.qcom,pronto: assigned reserved memory node wcnss_fw_region@0
+[    0.971689] mdss_dsi_find_panel_of_node: cmdline:0:qcom,mdss_dsi_td4310_ebbg_fhdplus_video_e7:wpoint=00:1:none:cfg:single_dsi panel_name:qcom,mdss_dsi_td4310_ebbg_fhdplus_video_e7
+[    0.971705] mdss_dsi_panel_init: Panel Name = td4310 ebbg fhdplus e7 video mode dsi panel
+[    0.971903] mdss_dsi_panel_timing_from_dt: found new timing "qcom,mdss_dsi_td4310_ebbg_fhdplus_video_e7" (ffffffc08efaf538)
+[    0.996467] fb0: split_mode:0 left:0 right:0
+[    0.996544] FrameBuffer[0] 1080x2160 registered successfully!
+[    1.003918] minidump-id not found for wcnss
+[    1.005748] wcnss: Unable to create log context
+[    1.006268] wcnss: wcnss_wlan probed in built-in mode
+[    1.054948] wcnss_pre_alloc_init: Failed to create debugfs dir
+[    1.061402] [NVT-ts] nvt_driver_init 1651: start
+[    1.061433] [NVT-ts] nvt_ts_probe 1189: start
+[    1.061444] [NVT-ts] nvt_parse_dt 855: novatek,irq-gpio=65
+[    1.072519] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.110454] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.128424] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.140490] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.140919] [NVT-ts] CTP_I2C_READ 281: error, ret=-107
+[    1.140929] [NVT-ts] nvt_ts_check_chip_ver_trim 1144: buf[1]=0x00, buf[2]=0x00, buf[3]=0x00, buf[4]=0x00, buf[5]=0x00, buf[6]=0x00
+[    1.152462] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.190581] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.208580] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.220579] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.221111] [NVT-ts] CTP_I2C_READ 281: error, ret=-107
+[    1.221124] [NVT-ts] nvt_ts_check_chip_ver_trim 1144: buf[1]=0x00, buf[2]=0x00, buf[3]=0x00, buf[4]=0x00, buf[5]=0x00, buf[6]=0x00
+[    1.232596] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.270581] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.288581] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.300577] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.301110] [NVT-ts] CTP_I2C_READ 281: error, ret=-107
+[    1.301124] [NVT-ts] nvt_ts_check_chip_ver_trim 1144: buf[1]=0x00, buf[2]=0x00, buf[3]=0x00, buf[4]=0x00, buf[5]=0x00, buf[6]=0x00
+[    1.312580] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.350583] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.368582] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.380578] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.381112] [NVT-ts] CTP_I2C_READ 281: error, ret=-107
+[    1.381125] [NVT-ts] nvt_ts_check_chip_ver_trim 1144: buf[1]=0x00, buf[2]=0x00, buf[3]=0x00, buf[4]=0x00, buf[5]=0x00, buf[6]=0x00
+[    1.392585] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.430583] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.448581] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.460580] [NVT-ts] CTP_I2C_WRITE 318: error, ret=-107
+[    1.461111] [NVT-ts] CTP_I2C_READ 281: error, ret=-107
+[    1.461125] [NVT-ts] nvt_ts_check_chip_ver_trim 1144: buf[1]=0x00, buf[2]=0x00, buf[3]=0x00, buf[4]=0x00, buf[5]=0x00, buf[6]=0x00
+[    1.472056] [NVT-ts] nvt_ts_probe 1223: chip is not identified
+[    1.472103] NVT-ts: probe of 3-0062 failed with error -22
+[    1.680226] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 1
+[    1.702169] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 2
+[    1.724166] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 3
+[    1.746169] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 4
+[    1.768168] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 5
+[    1.790168] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 6
+[    1.812168] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 7
+[    1.834186] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 8
+[    1.856166] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 9
+[    1.878168] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_set_page: I2C retry 10
+[    1.900170] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 1
+[    1.922167] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 2
+[    1.944169] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 3
+[    1.966166] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 4
+[    1.988168] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 5
+[    2.010169] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 6
+[    2.032169] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 7
+[    2.054167] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 8
+[    2.076168] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 9
+[    2.098168] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C retry 10
+[    2.120058] synaptics_dsx_i2c 3-0020: synaptics_rmi4_i2c_read: I2C read over retry limit
+[    2.120073] synaptics_dsx_i2c 3-0020: synaptics_rmi4_set_input_dev: Failed to query device
+[    2.120093] synaptics_dsx_v21 synaptics_dsx_v21.0: synaptics_rmi4_probe: Failed to set up input device
+[    2.120155] synaptics_dsx_v21: probe of synaptics_dsx_v21.0 failed with error -5
+[    2.120515] yinchenyang in lansi td4310 i2c probe
+[    2.348379] input: lansi_dsx_v21 as /devices/platform/soc/78b7000.i2c/i2c-3/3-0070/input/input3
+[    2.350679] input: uinput-goodix as /devices/virtual/input/input4
+[    2.852079] before get_tddi_lockdown_data_lansi
+[    3.615225] minidump-id not found for wcnss
+[    3.615312] subsys-pil-tz a21b000.qcom,pronto: for wcnss segments only will be dumped.
+[   10.524926] goodix_fp soc:goodix_fp: goodix,gpio_reset 140
+[   10.524938] goodix_fp soc:goodix_fp: goodix,gpio_irq 48
+[   10.525301] found pin control goodixfp_reset_reset

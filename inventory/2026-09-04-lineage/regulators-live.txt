@@ -1,0 +1,51 @@
+regulator-dummy  
+pm8953_s1 16 
+pm8953_l1 1000000 
+pm8953_l2 1200000 
+pm8953_l3 925000 
+pm8953_l5 1800000 
+pm8953_l6 1800000 
+pm8953_l7 1800000 
+pm8953_l7_ao 1800000 
+pm8953_l8 2900000 
+pm8953_l9 3000000 
+pm8953_l10 2850000 
+pm8953_s2_level 64 
+pm8953_l11 2950000 
+pm8953_l12 1800000 
+pm8953_l13 3125000 
+pm8953_l16 1800000 
+pm8953_l17 2750000 
+pm8953_l19 1200000 
+pm8953_l22 2800000 
+pm8953_l23 1200000 
+apc_mem_acc_corner 2 
+gfx_mem_acc_corner 1 
+pm8953_s2_floor_level 16 
+msm_gfx_ldo 3 
+pm8953_s5 785000 
+pm8953_s5_avs_limit 750000 
+gdsc_venus  
+gdsc_mdss  
+gdsc_jpeg  
+gdsc_vfe  
+gdsc_vfe1  
+gdsc_cpp  
+gdsc_venus_core0  
+pm8953_s2_level_ao 16 
+gdsc_usb30  
+eldo2_8953  
+vdd_vreg  
+pon_spare_reg  
+apc_corner 6 
+ibb_reg 5700000 
+lab_reg 5500000 
+gdsc_oxili_gx  
+gdsc_oxili_cx  
+qusb@79000  
+pm8953_s3 1225000 
+smbcharger_charger_otg  
+pm8953_s4 1900000 
+pm8953_s7_level 16 
+pm8953_s7_level_ao 128 
+pm8953_s7_level_so 16 

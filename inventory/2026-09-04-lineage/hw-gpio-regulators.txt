@@ -1,0 +1,150 @@
+=== gpiochip ===
+/sys/bus/gpio/devices:
+gpiochip0
+gpiochip1
+gpiochip10
+gpiochip11
+gpiochip12
+gpiochip13
+gpiochip14
+gpiochip15
+gpiochip16
+gpiochip17
+gpiochip18
+gpiochip2
+gpiochip3
+gpiochip4
+gpiochip5
+gpiochip6
+gpiochip7
+gpiochip8
+gpiochip9
+
+/sys/class/gpio:
+export
+gpio65
+gpiochip0
+gpiochip1008
+gpiochip1040
+gpiochip1072
+gpiochip1104
+gpiochip1136
+gpiochip1168
+gpiochip1200
+gpiochip1232
+gpiochip1264
+gpiochip1268
+gpiochip1272
+gpiochip1274
+gpiochip816
+gpiochip848
+gpiochip880
+gpiochip912
+gpiochip944
+gpiochip976
+unexport
+=== pinctrl ===
+=== regulators ===
+regulator.0
+regulator.1
+regulator.10
+regulator.11
+regulator.12
+regulator.13
+regulator.14
+regulator.15
+regulator.16
+regulator.17
+regulator.18
+regulator.19
+regulator.2
+regulator.20
+regulator.21
+regulator.22
+regulator.23
+regulator.24
+regulator.25
+regulator.26
+regulator.27
+regulator.28
+regulator.29
+regulator.3
+regulator.30
+regulator.31
+regulator.32
+regulator.33
+regulator.34
+regulator.35
+regulator.36
+regulator.37
+regulator.38
+regulator.39
+regulator.4
+regulator.40
+regulator.41
+regulator.42
+regulator.43
+regulator.44
+regulator.45
+regulator.46
+regulator.47
+regulator.48
+regulator.49
+regulator.5
+regulator.50
+regulator.6
+regulator.7
+regulator.8
+regulator.9
+
+/sys/class/regulator/regulator.0 regulator-dummy
+/sys/class/regulator/regulator.1 pm8953_s1
+/sys/class/regulator/regulator.10 pm8953_l1
+/sys/class/regulator/regulator.11 pm8953_l2
+/sys/class/regulator/regulator.12 pm8953_l3
+/sys/class/regulator/regulator.13 pm8953_l5
+/sys/class/regulator/regulator.14 pm8953_l6
+/sys/class/regulator/regulator.15 pm8953_l7
+/sys/class/regulator/regulator.16 pm8953_l7_ao
+/sys/class/regulator/regulator.17 pm8953_l8
+/sys/class/regulator/regulator.18 pm8953_l9
+/sys/class/regulator/regulator.19 pm8953_l10
+/sys/class/regulator/regulator.2 pm8953_s2_level
+/sys/class/regulator/regulator.20 pm8953_l11
+/sys/class/regulator/regulator.21 pm8953_l12
+/sys/class/regulator/regulator.22 pm8953_l13
+/sys/class/regulator/regulator.23 pm8953_l16
+/sys/class/regulator/regulator.24 pm8953_l17
+/sys/class/regulator/regulator.25 pm8953_l19
+/sys/class/regulator/regulator.26 pm8953_l22
+/sys/class/regulator/regulator.27 pm8953_l23
+/sys/class/regulator/regulator.28 apc_mem_acc_corner
+/sys/class/regulator/regulator.29 gfx_mem_acc_corner
+/sys/class/regulator/regulator.3 pm8953_s2_floor_level
+/sys/class/regulator/regulator.30 msm_gfx_ldo
+/sys/class/regulator/regulator.31 pm8953_s5
+/sys/class/regulator/regulator.32 pm8953_s5_avs_limit
+/sys/class/regulator/regulator.33 gdsc_venus
+/sys/class/regulator/regulator.34 gdsc_mdss
+/sys/class/regulator/regulator.35 gdsc_jpeg
+/sys/class/regulator/regulator.36 gdsc_vfe
+/sys/class/regulator/regulator.37 gdsc_vfe1
+/sys/class/regulator/regulator.38 gdsc_cpp
+/sys/class/regulator/regulator.39 gdsc_venus_core0
+/sys/class/regulator/regulator.4 pm8953_s2_level_ao
+/sys/class/regulator/regulator.40 gdsc_usb30
+/sys/class/regulator/regulator.41 eldo2_8953
+/sys/class/regulator/regulator.42 vdd_vreg
+/sys/class/regulator/regulator.43 pon_spare_reg
+/sys/class/regulator/regulator.44 apc_corner
+/sys/class/regulator/regulator.45 ibb_reg
+/sys/class/regulator/regulator.46 lab_reg
+/sys/class/regulator/regulator.47 gdsc_oxili_gx
+/sys/class/regulator/regulator.48 gdsc_oxili_cx
+/sys/class/regulator/regulator.49 qusb@79000
+/sys/class/regulator/regulator.5 pm8953_s3
+/sys/class/regulator/regulator.50 smbcharger_charger_otg
+/sys/class/regulator/regulator.6 pm8953_s4
+/sys/class/regulator/regulator.7 pm8953_s7_level
+/sys/class/regulator/regulator.8 pm8953_s7_level_ao
+/sys/class/regulator/regulator.9 pm8953_s7_level_so

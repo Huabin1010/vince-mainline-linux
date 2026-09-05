@@ -1,0 +1,25 @@
+			qcom,mdss_dsi_ctrl0@1a94000 {
+				compatible = "qcom,mdss-dsi-ctrl";
+				label = "MDSS DSI CTRL->0";
+				cell-index = <0x00>;
+				reg = <0x1a94000 0x400 0x1a94400 0x580 0x193e000 0x30>;
+				reg-names = "dsi_ctrl", "dsi_phy", "mmss_misc_phys";
+				qcom,timing-db-mode;
+				qcom,mdss-mdp = <0x82>;
+				vddio-supply = <0x83>;
+				clocks = <0x7a 0x35da7862 0x7a 0xcc5c5c77 0x11 0xaec5cb25 0x7a 0x75cc885b 0x7a 0xccac1f35 0x84 0x60e83f06 0x84 0x792379e1 0x84 0xbbaa30be 0x84 0x45b3260f 0x84 0x177c029c 0x84 0x98ae3c92>;
+				clock-names = "byte_clk", "pixel_clk", "core_clk", "byte_clk_rcg", "pixel_clk_rcg", "pll_byte_clk_mux", "pll_pixel_clk_mux", "pll_byte_clk_src", "pll_pixel_clk_src", "pll_shadow_byte_clk_src", "pll_shadow_pixel_clk_src";
+				qcom,platform-strength-ctrl = [ff 06 ff 06 ff 06 ff 06 ff 00];
+				qcom,platform-regulator-settings = [1d 1d 1d 1d 1d];
+				qcom,platform-lane-config = <0x100f 0x100f 0x100f 0x100f 0x108f>;
+				lab-supply = <0x85>;
+				ibb-supply = <0x86>;
+				qcom,dsi-pref-prim-pan = <0x87>;
+				pinctrl-names = "mdss_default", "mdss_sleep";
+				pinctrl-0 = <0x88 0x89>;
+				pinctrl-1 = <0x8a 0x8b>;
+				qcom,platform-te-gpio = <0x8c 0x18 0x00>;
+				qcom,platform-reset-gpio = <0x8c 0x3d 0x00>;
+				linux,phandle = <0x7c>;
+				phandle = <0x7c>;
+			}

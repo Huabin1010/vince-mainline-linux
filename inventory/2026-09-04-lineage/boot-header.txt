@@ -1,0 +1,15 @@
+boot magic: ANDROID!
+kernel_size: 12963752
+kernel load address: 0x80008000
+ramdisk size: 824000
+ramdisk load address: 0x81000000
+second bootloader size: 0
+second bootloader load address: 0x00000000
+kernel tags load address: 0x80000100
+page size: 2048
+os version: 11.0.0
+os patch level: 2020-10
+boot image header version: 0
+product name: 
+command line args: androidboot.hardware=qcom msm_rtb.filter=0x237 ehci-hcd.park=3 androidboot.bootdevice=7824900.sdhci earlycon=msm_hsl_uart,0x78af000 androidboot.usbconfigfs=true loop.max_part=16 androidboot.selinux=permissive buildvariant=userdebug
+additional command line args: 

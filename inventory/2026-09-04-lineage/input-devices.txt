@@ -1,0 +1,72 @@
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="qpnp_pon"
+P: Phys=qpnp_pon/input0
+S: Sysfs=/devices/virtual/input/input0
+U: Uniq=
+H: Handlers=event0 cpufreq 
+B: PROP=0
+B: EV=3
+B: KEY=14000000000000 0
+
+I: Bus=0018 Vendor=0000 Product=0000 Version=0000
+N: Name="vitural-sar"
+P: Phys=input/sar
+S: Sysfs=/devices/virtual/input/input1
+U: Uniq=
+H: Handlers=event1 cpufreq 
+B: PROP=0
+B: EV=10000b
+B: KEY=4 0 0 0
+B: ABS=0
+
+I: Bus=0000 Vendor=0000 Product=0003 Version=2070
+N: Name="lansi_dsx_v21"
+P: Phys=synaptics_dsx/touch_input
+S: Sysfs=/devices/platform/soc/78b7000.i2c/i2c-3/3-0070/input/input3
+U: Uniq=
+H: Handlers=mdss_fb mouse0 event2 cpufreq 
+B: PROP=2
+B: EV=b
+B: KEY=420 0 0 8000 0 0
+B: ABS=263800000000003
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="uinput-goodix"
+P: Phys=
+S: Sysfs=/devices/virtual/input/input4
+U: Uniq=
+H: Handlers=event3 cpufreq 
+B: PROP=0
+B: EV=3
+B: KEY=200000000 0 2100078 2000100040000800 1c16c000000008 0
+
+I: Bus=0019 Vendor=0001 Product=0001 Version=0100
+N: Name="gpio-keys"
+P: Phys=gpio-keys/input0
+S: Sysfs=/devices/platform/soc/soc:gpio_keys/input/input5
+U: Uniq=
+H: Handlers=event4 cpufreq 
+B: PROP=0
+B: EV=3
+B: KEY=8000000000000 0
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="msm8953-snd-card-mtp Headset Jack"
+P: Phys=ALSA
+S: Sysfs=/devices/platform/soc/c051000.sound/sound/card0/input6
+U: Uniq=
+H: Handlers=event5 
+B: PROP=0
+B: EV=21
+B: SW=f00d4
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="msm8953-snd-card-mtp Button Jack"
+P: Phys=ALSA
+S: Sysfs=/devices/platform/soc/c051000.sound/sound/card0/input7
+U: Uniq=
+H: Handlers=event6 cpufreq 
+B: PROP=0
+B: EV=3
+B: KEY=3e 400000000 0 0 0
+

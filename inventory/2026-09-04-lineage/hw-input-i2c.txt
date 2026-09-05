@@ -1,0 +1,65 @@
+=== input ===
+total 0
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 event0 -> ../../devices/virtual/input/input0/event0
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 event1 -> ../../devices/virtual/input/input1/event1
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 event2 -> ../../devices/platform/soc/78b7000.i2c/i2c-3/3-0070/input/input3/event2
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 event3 -> ../../devices/virtual/input/input4/event3
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 event4 -> ../../devices/platform/soc/soc:gpio_keys/input/input5/event4
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 event5 -> ../../devices/platform/soc/c051000.sound/sound/card0/input6/event5
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 event6 -> ../../devices/platform/soc/c051000.sound/sound/card0/input7/event6
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 input0 -> ../../devices/virtual/input/input0
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 input1 -> ../../devices/virtual/input/input1
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 input3 -> ../../devices/platform/soc/78b7000.i2c/i2c-3/3-0070/input/input3
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 input4 -> ../../devices/virtual/input/input4
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 input5 -> ../../devices/platform/soc/soc:gpio_keys/input/input5
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 input6 -> ../../devices/platform/soc/c051000.sound/sound/card0/input6
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 input7 -> ../../devices/platform/soc/c051000.sound/sound/card0/input7
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 mice -> ../../devices/virtual/input/mice
+lrwxrwxrwx 1 root root 0 2020-10-20 08:47 mouse0 -> ../../devices/platform/soc/78b7000.i2c/i2c-3/3-0070/input/input3/mouse0
+
+-- /sys/class/input/input0 qpnp_pon --
+
+-- /sys/class/input/input1 vitural-sar --
+
+-- /sys/class/input/input3 lansi_dsx_v21 --
+synaptics_lansi,dsx-i2c 
+-- /sys/class/input/input4 uinput-goodix --
+
+-- /sys/class/input/input5 gpio-keys --
+gpio-keys 
+-- /sys/class/input/input6 msm8953-snd-card-mtp Headset Jack --
+
+-- /sys/class/input/input7 msm8953-snd-card-mtp Button Jack --
+
+=== i2c ===
+/sys/bus/i2c/devices/2-0045
+/sys/bus/i2c/devices/2-0046
+/sys/bus/i2c/devices/2-004c
+/sys/bus/i2c/devices/3-0020
+/sys/bus/i2c/devices/3-0033
+/sys/bus/i2c/devices/3-0062
+/sys/bus/i2c/devices/3-0070
+/sys/bus/i2c/devices/5-0028
+/sys/bus/i2c/devices/i2c-2
+/sys/bus/i2c/devices/i2c-3
+/sys/bus/i2c/devices/i2c-5
+
+/sys/bus/i2c/devices/2-0045 name=aw2013_led compat=awinic,aw2013_led,
+/sys/bus/i2c/devices/2-0046 name=aw2023_led compat=awinic,aw2023_led,
+/sys/bus/i2c/devices/2-004c name=tas2557 compat=ti,tas2557,
+/sys/bus/i2c/devices/3-0020 name=dsx-i2c compat=synaptics,dsx-i2c,
+/sys/bus/i2c/devices/3-0033 name=sar compat=virtualsar,sar,
+/sys/bus/i2c/devices/3-0062 name=NVT-ts compat=novatek,NVT-ts,
+/sys/bus/i2c/devices/3-0070 name=dsx-i2c compat=synaptics_lansi,dsx-i2c,
+/sys/bus/i2c/devices/5-0028 name=nq-nci compat=qcom,nq-nci,
+/sys/bus/i2c/devices/i2c-2 name=MSM-I2C-v2-adapter compat=qcom,i2c-msm-v2,
+/sys/bus/i2c/devices/i2c-3 name=MSM-I2C-v2-adapter compat=qcom,i2c-msm-v2,
+/sys/bus/i2c/devices/i2c-5 name=MSM-I2C-v2-adapter compat=qcom,i2c-msm-v2,
+=== spi ===
+spi6.0
+=== spmi ===
+spmi-0
+spmi0-00
+spmi0-01
+spmi0-02
+spmi0-03

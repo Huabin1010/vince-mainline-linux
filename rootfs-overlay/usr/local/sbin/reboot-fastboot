@@ -1,0 +1,28 @@
+#!/bin/sh
+# Reboot into Qualcomm/Android fastboot (bootloader).
+# Vince is LK like gemini: RESTART2 "bootloader". Do not poke IMEM/pshold.
+# Skip systemd shutdown: 7.0 can blank the panel there and never reset.
+
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then
+	exec sudo -n /usr/local/sbin/reboot-fastboot "$@"
+fi
+
+log=/var/log/reboot-fastboot.log
+ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo now)
+echo "$ts pid=$$ RESTART2 bootloader" >>"$log" 2>/dev/null || true
+sync
+
+# g_serial owns the UDC on vince. Configfs gadget path is a no-op if absent.
+GADGET_UDC=/sys/kernel/config/usb_gadget/vince/UDC
+if [ -e "$GADGET_UDC" ]; then
+	echo "" > "$GADGET_UDC" 2>/dev/null || true
+	sleep 0.5
+fi
+
+if [ -x /usr/local/sbin/reboot-bootloader ]; then
+	exec /usr/local/sbin/reboot-bootloader
+fi
+
+exec /sbin/reboot -f bootloader

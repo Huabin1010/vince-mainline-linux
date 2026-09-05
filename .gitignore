@@ -1,0 +1,61 @@
+# Build outputs and kernel source (cloned locally)
+/out/
+/linux/
+
+# Kernel build tree
+*.o
+*.ko
+*.mod
+*.mod.c
+*.cmd
+.tmp_versions/
+Module.symvers
+modules.order
+
+# Editor
+*.swp
+*~
+.DS_Store
+__pycache__/
+*.pyc
+
+# Secrets — do not commit
+root-password.md
+rootfs-overlay/etc/vince-root-password
+
+# Proprietary firmware blobs (keep README only)
+firmware/vince/gpu/**
+firmware/vince/wcnss/**
+firmware/vince/wlan/**
+firmware/vince/touch/**
+!firmware/vince/**/README.md
+!firmware/vince/**/README.zh-CN.md
+**/mac.bin
+**/wlan_mac.bin
+
+# Large reference clones (re-fetch with scripts/fetch-references.sh)
+/reference/lk2nd/
+/reference/linux-panel-drivers/
+/reference/pmaports/
+
+# Device backups, MACs, live dumps
+backup/vince/*.img
+backup/vince/logs/
+inventory/**/*.img
+inventory/**/dmesg.txt
+inventory/**/journal-boot.txt
+inventory/**/*.mac.txt
+inventory/**/*.xxd
+inventory/**/hw-dump/
+inventory/**/*.tar.gz
+inventory/**/getprop.txt
+inventory/firmware/
+
+# Local scratch
+/tmp/
+.cursor/
+
+# Sanitized Release copy of the live rootfs (built locally)
+/out/rootfs-release.ext4
+/out/rootfs.ext4.zst
+/out/rootfs-release.ext4.zst
