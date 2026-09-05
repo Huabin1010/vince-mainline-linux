@@ -27,7 +27,12 @@ TAGS_OFFSET=0x00000100
 # Last console= wins as /dev/console. tty0 last → fbcon once DRM registers.
 # Do not put ttyMSM0 first: a wrong UART (gemini BT port lesson) hangs
 # before UDC. fw_devlink=off avoids builtin suppliers stalling DWC3.
-CMDLINE="${CMDLINE:-console=ttyGS0,115200 console=tty0 ignore_loglevel loglevel=8 clk_ignore_unused pd_ignore_unused fw_devlink=off nokaslr root=/dev/disk/by-partlabel/userdata rootwait rw}"
+# Last console= is /dev/console. Keep ttyGS0 last so printk reaches ACM.
+# Without it the gadget enumerates but stays mute (Vince 2026-09-05).
+# Do not use g_serial.n_ports=2 (second ACM data path is dead on this DWC3).
+# Do not put ttyMSM0 first: a wrong UART (gemini BT port lesson) hangs
+# before UDC. fw_devlink=off avoids builtin suppliers stalling DWC3.
+CMDLINE="${CMDLINE:-console=tty0 console=ttyGS0,115200 loglevel=8 clk_ignore_unused pd_ignore_unused fw_devlink=off nokaslr root=/dev/disk/by-partlabel/userdata rootwait rw}"
 
 [[ -f "$KERNEL" ]] || { echo "missing $KERNEL — run scripts/build-kernel.sh first" >&2; exit 1; }
 [[ -f "$DTB" ]] || { echo "missing $DTB — run scripts/build-kernel.sh first" >&2; exit 1; }

@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -70,7 +71,9 @@ enum sheet { SHEET_NONE, SHEET_LIST, SHEET_DETAIL, SHEET_PASS };
 static int fb_fd = -1, tty_fd = -1, drm_fd = -1;
 static uint32_t *back, *front;
 static uint8_t *fb_span;
-static int W, H, pitch;
+static uint8_t *fb_map;
+static size_t fb_map_n;
+static int W, H, pitch, fb_bpp;
 static int use_gl;
 static unsigned opened_ev;
 static struct pollfd pfds[MAX_EV];
@@ -1996,12 +1999,10 @@ static void find_backlight(void)
 	if (bl_pct > 0) {
 		bl_keep = bl_pct;
 		apply_bl_pct(bl_pct);
-	} else if (bl_max > 0 && bl_cur > 0) {
-		bl_pct = clampi((bl_cur * 100 + bl_max / 2) / bl_max, 1, 100);
-		bl_keep = bl_pct;
 	} else {
-		bl_pct = 80;
-		bl_keep = 80;
+		bl_pct = 100;
+		bl_keep = 100;
+		apply_bl_pct(100);
 	}
 }
 
@@ -3251,7 +3252,7 @@ static void draw_osk(void)
 	int y = osk_top();
 
 	osk_layout();
-	fill_rect(0, y - 16, W, H - (y - 16), px(16, 18, 24));
+	fill_rect(0, y - 16, W, H - (y - 16), px(48, 54, 68));
 	fill_rect(0, y - 16, W, 1, px(40, 44, 54));
 	{
 		int i;
@@ -3719,6 +3720,9 @@ static void handle_ev(int idx, uint16_t type, uint16_t code, int32_t value)
 		return;
 	}
 	if (type == EV_KEY && value == 1 && code == KEY_POWER) {
+		/* PMIC pwrkey often delivers a phantom press at probe. */
+		if (!t_unblank || now - t_unblank < 15000000000ull)
+			return;
 		if (now - t_power_key < 400000000ull)
 			return;
 		t_power_key = now;
@@ -4035,7 +4039,6 @@ static ssize_t write_all(int fd, const void *buf, size_t len)
 
 static void present(void)
 {
-	uint32_t z = 0;
 	const int tile = 32;
 	int y0, ntile = 0;
 
@@ -4045,14 +4048,57 @@ static void present(void)
 	}
 	if (!front)
 		return;
+
+	if (fb_bpp == 24) {
+		size_t n = (size_t)pitch * (size_t)H;
+		unsigned y, x;
+		uint8_t *dst_base;
+
+		dst_base = fb_map ? fb_map : fb_span;
+		if (!dst_base)
+			return;
+		for (y = 0; y < (unsigned)H; y++) {
+			uint8_t *dst = dst_base + (size_t)y * pitch;
+			uint32_t *src = back + (size_t)y * W;
+
+			for (x = 0; x < (unsigned)W; x++) {
+				uint32_t c = src[x];
+
+				dst[x * 3 + 0] = (uint8_t)((c >> 16) & 255);
+				dst[x * 3 + 1] = (uint8_t)((c >> 8) & 255);
+				dst[x * 3 + 2] = (uint8_t)(c & 255);
+			}
+		}
+		if (!fb_map) {
+			if (lseek(fb_fd, 0, SEEK_SET) < 0)
+				return;
+			if (write_all(fb_fd, fb_span, n) < 0)
+				return;
+		}
+		memcpy(front, back, (size_t)W * (size_t)H * 4);
+		if (tty_fd >= 0)
+			ioctl(tty_fd, KDSETMODE, KD_GRAPHICS);
+		return;
+	}
+
+	if (fb_map && pitch >= W * 4) {
+		unsigned y;
+
+		for (y = 0; y < (unsigned)H; y++)
+			memcpy(fb_map + (size_t)y * pitch,
+			       back + (size_t)y * W, (size_t)W * 4);
+		memcpy(front, back, (size_t)W * (size_t)H * 4);
+		if (tty_fd >= 0)
+			ioctl(tty_fd, KDSETMODE, KD_GRAPHICS);
+		return;
+	}
+
 	if (pitch != W * 4 && !fb_span) {
 		fb_span = malloc((size_t)pitch * (size_t)tile);
 		if (!fb_span)
 			return;
 	}
 
-	/* MSM fbdev only updates scanout on write(). Skip unchanged tiles
-	 * and issue one write per 32-row span (Vince pitch is 4352). */
 	for (y0 = 0; y0 < H; y0 += tile) {
 		int rows = tile;
 		int y, changed = 0;
@@ -4094,8 +4140,6 @@ static void present(void)
 		if ((++ntile & 1) == 0)
 			drain_inputs();
 	}
-	if (!contact_armed)
-		ioctl(fb_fd, FBIO_WAITFORVSYNC, &z);
 }
 
 static void draw_signal(int x, int y, int sig)
@@ -4376,8 +4420,8 @@ static void draw_home(void)
 	float glow = 0.5f + 0.5f * sinf(pulse * 2.2f);
 	const char *choose = T("选择网络", "Choose network");
 
-	fill_round(0, 0, W, H, (int)(40.0f * sheet_t + 0.5f), px(11, 14, 20));
-	fill_rect(0, 0, W, 8, mix(px(11, 14, 20), accent, (int)(80 + glow * 80)));
+	fill_round(0, 0, W, H, (int)(40.0f * sheet_t + 0.5f), px(48, 54, 68));
+	fill_rect(0, 0, W, 8, mix(px(48, 54, 68), accent, (int)(80 + glow * 80)));
 	draw_text(&font_title, 48, 36, "Redmi 5 Plus", px(245, 248, 252));
 	draw_lang_btn();
 	fmt_uptime(up, sizeof(up), uptime_sec);
@@ -4407,7 +4451,7 @@ static void draw_home(void)
 	draw_text(&font_body, 48, 140, line, px(140, 150, 165));
 	draw_bl_slider();
 
-	fill_round(40, y, W - 80, wifi_card_h(), 32, px(22, 27, 34));
+	fill_round(40, y, W - 80, wifi_card_h(), 32, px(62, 70, 86));
 	fill_round(40, y, 10, wifi_card_h(), 4, accent);
 	draw_text(&font_title, 80, y + 28, "Wi-Fi", px(245, 248, 252));
 	if (joining) {
@@ -4745,15 +4789,37 @@ static int open_fbdev(void)
 	fb_fd = open("/dev/fb0", O_RDWR);
 	if (fb_fd < 0)
 		return -1;
-	ioctl(fb_fd, FBIOBLANK, FB_BLANK_UNBLANK);
 	if (ioctl(fb_fd, FBIOGET_VSCREENINFO, &v) ||
 	    ioctl(fb_fd, FBIOGET_FSCREENINFO, &f))
 		return -1;
 	W = v.xres;
 	H = v.yres;
 	pitch = f.line_length;
-	if (W < 480 || H < 480 || pitch < W * 4)
+	if (W < 480 || H < 480)
 		return -1;
+	if (pitch >= W * 4)
+		fb_bpp = 32;
+	else if (pitch >= W * 3)
+		fb_bpp = 24;
+	else
+		return -1;
+	if (fb_bpp == 24) {
+		fb_map_n = (size_t)pitch * (size_t)H;
+		fb_map = mmap(NULL, fb_map_n, PROT_READ | PROT_WRITE,
+			      MAP_SHARED, fb_fd, 0);
+		if (fb_map == MAP_FAILED) {
+			fb_map = NULL;
+			fb_span = malloc(fb_map_n);
+			if (!fb_span)
+				return -1;
+		}
+	} else {
+		fb_map_n = (size_t)pitch * (size_t)H;
+		fb_map = mmap(NULL, fb_map_n, PROT_READ | PROT_WRITE,
+			      MAP_SHARED, fb_fd, 0);
+		if (fb_map == MAP_FAILED)
+			fb_map = NULL;
+	}
 	back = malloc((size_t)W * (size_t)H * 4);
 	front = malloc((size_t)W * (size_t)H * 4);
 	if (!back || !front)
@@ -4764,28 +4830,7 @@ static int open_fbdev(void)
 
 static int open_fb(void)
 {
-	tty_fd = open("/dev/tty0", O_RDWR);
-	if (tty_fd >= 0)
-		ioctl(tty_fd, KDSETMODE, KD_GRAPHICS);
-
-	if (hud_gl_init(&W, &H) == 0) {
-		hud_gl_pack_font(&font_body);
-		hud_gl_pack_font(&font_title);
-		hud_gl_pack_font(&font_num);
-		if (hud_gl_finish() == 0) {
-			use_gl = 1;
-			pitch = W * 4;
-			logmsg("hud gles scanout");
-			ensure_gpu_open();
-			return 0;
-		}
-		logmsg("hud gles finish failed, fb0");
-		hud_gl_shutdown();
-	} else {
-		logmsg("hud gles init failed, fb0");
-		hud_gl_shutdown();
-	}
-
+	tty_fd = open("/dev/tty0", O_RDWR | O_NOCTTY);
 	if (open_fbdev())
 		return -1;
 	ensure_gpu_open();
@@ -4800,6 +4845,10 @@ int main(void)
 		logmsg("open fb0 failed");
 		return 1;
 	}
+	/* Paint before nmcli/wifi so fbcon is not left on a black fill. */
+	dirty();
+	render();
+	logmsg("hud first frame");
 	load_hud_conf();
 	find_backlight();
 	reset_touch();
@@ -4819,6 +4868,13 @@ int main(void)
 	sample_uptime();
 	wifi_radio();
 	logmsg("hud running");
+	{
+		char line[96];
+
+		snprintf(line, sizeof(line), "fb %dx%d pitch=%d bpp=%d",
+			 W, H, pitch, fb_bpp);
+		logmsg(line);
+	}
 	note_user();
 	t_unblank = nsec_now();
 	for (;;) {
@@ -4838,7 +4894,10 @@ int main(void)
 		pulse += dt;
 		drain_inputs();
 		now = nsec_now();
-		if (!screen_off && !connecting && !wifi.busy &&
+		/* Idle blank stays off. */
+		/* Disabled: idle blank races simplefb and looks like a
+		 * dead panel (WLED 0). Power key still toggles after 15s. */
+		if (0 && !screen_off && !connecting && !wifi.busy &&
 		    sheet_tgt == SHEET_NONE &&
 		    now >= t_user && now - t_user > HUD_IDLE_OFF_NS)
 			set_screen(0);
@@ -4959,6 +5018,16 @@ int main(void)
 			sysfs_wifi();
 			sample_link();
 			sample_ip();
+			if (bl_power_path[0])
+				write_sysfs(bl_power_path, "0\n");
+			{
+				int hold = bl_cur;
+
+				bl_cur = -1;
+				apply_bl_pct(bl_keep > 0 ? bl_keep : 100);
+				if (bl_cur < 1)
+					bl_cur = hold;
+			}
 			t_occ = now;
 			dirty();
 			us = (unsigned)((nsec_now() - ts) / 1000ull);

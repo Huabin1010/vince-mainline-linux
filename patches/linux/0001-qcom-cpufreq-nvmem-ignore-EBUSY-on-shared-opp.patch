@@ -1,0 +1,26 @@
+diff --git a/drivers/cpufreq/qcom-cpufreq-nvmem.c b/drivers/cpufreq/qcom-cpufreq-nvmem.c
+index 823f2b9db..88eec25a0 100644
+--- a/drivers/cpufreq/qcom-cpufreq-nvmem.c
++++ b/drivers/cpufreq/qcom-cpufreq-nvmem.c
+@@ -562,8 +562,19 @@ static int qcom_cpufreq_probe(struct platform_device *pdev)
+ 			drv->cpus[cpu].opp_token = dev_pm_opp_set_config(cpu_dev, &config);
+ 			if (drv->cpus[cpu].opp_token < 0) {
+ 				ret = drv->cpus[cpu].opp_token;
+-				dev_err(cpu_dev, "Failed to set OPP config\n");
+-				goto free_opp;
++				/*
++				 * Shared opp-table: later CPUs see a
++				 * non-empty table (-EBUSY). Keep going.
++				 */
++				if (ret == -EBUSY || ret == -EEXIST) {
++					drv->cpus[cpu].opp_token = 0;
++					ret = 0;
++				} else {
++					dev_err(cpu_dev,
++						"Failed to set OPP config: %d\n",
++						ret);
++					goto free_opp;
++				}
+ 			}
+ 		}
+ 

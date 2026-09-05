@@ -1,0 +1,16 @@
+[Unit]
+Description=Vince ACM shell on ttyGS0
+DefaultDependencies=no
+After=local-fs.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/vince-acm-sh
+Restart=on-failure
+RestartSec=1
+KillMode=process
+
+[Install]
+WantedBy=sysinit.target

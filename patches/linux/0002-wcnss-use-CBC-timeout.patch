@@ -1,0 +1,13 @@
+diff --git a/drivers/soc/qcom/wcnss_ctrl.c b/drivers/soc/qcom/wcnss_ctrl.c
+index 62b424e90..36fa9af9d 100644
+--- a/drivers/soc/qcom/wcnss_ctrl.c
++++ b/drivers/soc/qcom/wcnss_ctrl.c
+@@ -304,7 +304,7 @@ static void wcnss_async_probe(struct work_struct *work)
+ 
+ 	/* Wait for pending cold boot completion if indicated by the nv downloader */
+ 	if (expect_cbc) {
+-		ret = wait_for_completion_timeout(&wcnss->cbc, WCNSS_REQUEST_TIMEOUT);
++		ret = wait_for_completion_timeout(&wcnss->cbc, WCNSS_CBC_TIMEOUT);
+ 		if (!ret)
+ 			dev_err(wcnss->dev, "expected cold boot completion\n");
+ 	}

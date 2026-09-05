@@ -209,6 +209,16 @@ CONFIG_NF_CT_NETLINK=m
 CONFIG_NF_REJECT_IPV4=m
 CONFIG_IP_NF_TARGET_REJECT=m
 
+# PMIC RTC. msm8953.config turns HCTOSYS off — persist clock is often
+# 1970 until userspace sets it. Built-in so /dev/rtc0 exists.
+CONFIG_RTC_DRV_PM8XXX=y
+
+# arm64 defconfig is THP always. 3GiB + 1080p CPU HUD memcpy then stalls
+# in compaction. madvise: only request THP where it helps.
+CONFIG_TRANSPARENT_HUGEPAGE=y
+# CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS is not set
+CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y
+
 # Debug
 CONFIG_PSTORE=y
 CONFIG_PSTORE_RAM=y

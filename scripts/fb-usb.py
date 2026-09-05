@@ -174,14 +174,32 @@ class Fastboot:
 		# may be short, and only if n is not a multiple of 512.
 		mps = 512
 		off = 0
+		# If n is a multiple of 512, this AMD xHCI never sends a ZLP, so
+		# LK's usb_read never returns. Split the last packet 511+1.
+		split_last = n >= mps and (n % mps == 0)
 		while off < n:
+			left = n - off
+			if split_last and left == mps:
+				self.usb.bulk(EP_OUT, data[off : off + 511], 5000)
+				off += 511
+				continue
 			piece = data[off : off + mps]
 			self.usb.bulk(EP_OUT, piece, 5000)
 			off += len(piece)
 			if off % (1024 * 1024) < len(piece) or off == n:
 				print(f"\r  {off}/{n}", end="", flush=True)
 		print()
-		ok = self.usb.bulk(EP_IN, bytes(64), 60000)
+		ok = b""
+		last = None
+		for _ in range(8):
+			try:
+				ok = self.usb.bulk(EP_IN, bytes(64), 8000)
+				break
+			except OSError as e:
+				last = e
+				continue
+		if not ok:
+			raise SystemExit(f"download OKAY missing ({last})")
 		tag = ok[:4].decode("ascii", "replace")
 		if tag != "OKAY":
 			raise SystemExit(f"download {ok!r}")

@@ -65,7 +65,9 @@ make O="$KBUILD_OUTPUT" olddefconfig
 	--module IP_NF_IPTABLES_LEGACY --module IP_NF_FILTER --module IP_NF_NAT \
 	--module IP_NF_TARGET_MASQUERADE --module NETFILTER_XT_NAT \
 	--module NETFILTER_XT_TARGET_MASQUERADE --module NF_CT_NETLINK \
-	--module NF_REJECT_IPV4 --module IP_NF_TARGET_REJECT
+	--module NF_REJECT_IPV4 --module IP_NF_TARGET_REJECT \
+	--enable RTC_DRV_PM8XXX \
+	--disable TRANSPARENT_HUGEPAGE_ALWAYS --enable TRANSPARENT_HUGEPAGE_MADVISE
 make O="$KBUILD_OUTPUT" olddefconfig
 
 echo "==> Building Image.gz + $DTB_NAME ($JOBS jobs)"

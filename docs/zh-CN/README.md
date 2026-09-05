@@ -11,6 +11,7 @@
 | [flash-guide.md](flash-guide.md) | 刷 `boot.img` / userdata（小米 Hub `18d1:d00d`） |
 | [linux-7.0-bringup.md](linux-7.0-bringup.md) | 第一版 Linux 7.0 怎么编、怎么试启动 |
 | [bringup-plan-linux-7.0.md](bringup-plan-linux-7.0.md) | 分阶段计划 |
+| [display-and-docker-open-issues.md](display-and-docker-open-issues.md) | Docker NAT 重编后显示回归（2026-09-05） |
 
 ## 其它 README
 

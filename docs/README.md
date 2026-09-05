@@ -11,6 +11,7 @@ English is the default. Chinese originals live in [`zh-CN/`](zh-CN/README.md). E
 | [flash-guide.md](flash-guide.md) | Flash `boot.img` / userdata (Xiaomi Hub `18d1:d00d`) |
 | [linux-7.0-bringup.md](linux-7.0-bringup.md) | First Linux 7.0 ram-boot (ACM serial) |
 | [bringup-plan-linux-7.0.md](bringup-plan-linux-7.0.md) | Staged plan |
+| [display-and-docker-open-issues.md](display-and-docker-open-issues.md) | Display regression after Docker NAT rebuild (2026-09-05) |
 
 ## Other READMEs
 

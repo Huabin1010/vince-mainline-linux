@@ -31,10 +31,15 @@ rm -f "$ROOTFS/usr/local/sbin/gemini-fb-ui.py" \
 
 install -d "$ROOTFS/etc/systemd/system/getty.target.wants"
 install -d "$ROOTFS/etc/systemd/system/multi-user.target.wants"
-ln -sfn /lib/systemd/system/serial-getty@.service \
-	"$ROOTFS/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+install -d "$ROOTFS/etc/systemd/system/sysinit.target.wants"
+ln -sfn /dev/null "$ROOTFS/etc/systemd/system/serial-getty@ttyGS0.service"
+rm -f "$ROOTFS/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
 ln -sfn /lib/systemd/system/ssh.service \
 	"$ROOTFS/etc/systemd/system/multi-user.target.wants/ssh.service"
+ln -sfn /etc/systemd/system/display-unblank.service \
+	"$ROOTFS/etc/systemd/system/sysinit.target.wants/display-unblank.service"
+ln -sfn /etc/systemd/system/display-unblank.service \
+	"$ROOTFS/etc/systemd/system/multi-user.target.wants/display-unblank.service"
 ln -sfn /lib/systemd/system/multi-user.target \
 	"$ROOTFS/etc/systemd/system/default.target"
 ln -sfn /dev/null "$ROOTFS/etc/systemd/system/gdm.service"

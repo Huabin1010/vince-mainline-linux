@@ -156,9 +156,49 @@
 	/delete-property/ interrupts;
 	/delete-property/ interrupt-names;
 	/delete-property/ qcom,cabc;
+	default-brightness = <4095>;
+	max-brightness = <4095>;
+};
+
+/*
+ * Panel VSP/VSN. msm.ko is blacklisted so nothing holds these; the
+ * unused-regulator path logs "ibb: disabling" ~44s and the panel goes
+ * black with WLED still on.
+ */
+&ibb {
+	regulator-boot-on;
+	regulator-always-on;
+};
+
+&lab {
+	regulator-boot-on;
+	regulator-always-on;
 };
 
 / {
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* Early fb0 until display-unblank loads msm. */
+		framebuffer@90001000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x90001000 0x0 (1080 * 2160 * 3)>;
+			width = <1080>;
+			height = <2160>;
+			stride = <(1080 * 3)>;
+			format = "r8g8b8";
+			clocks = <&gcc GCC_MDSS_AHB_CLK>,
+				 <&gcc GCC_MDSS_AXI_CLK>,
+				 <&gcc GCC_MDSS_VSYNC_CLK>,
+				 <&gcc GCC_MDSS_MDP_CLK>,
+				 <&gcc GCC_MDSS_BYTE0_CLK>,
+				 <&gcc GCC_MDSS_PCLK0_CLK>,
+				 <&gcc GCC_MDSS_ESC0_CLK>;
+		};
+	};
+
 	i2c-sensors {
 		status = "disabled";
 	};

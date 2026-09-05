@@ -1,0 +1,81 @@
+[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x410fd034]
+[    0.000000] Linux version 7.0.9-g5be94b504b80-dirty (huanghuabin@huanghuabin-MS-7E61) (aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, GNU ld (GNU Binutils for Ubuntu) 2.46) #7 SMP PREEMPT Sat Sep  5 23:15:05 CST 2026
+[    0.000000] Machine model: Xiaomi Redmi 5 Plus
+[    0.000000] [Firmware Bug]: Kernel image misaligned at boot, please fix your bootloader!
+[    0.000000] OF: reserved mem: 0x0000000086300000..0x00000000863fffff (1024 KiB) nomap non-reusable smem@86300000
+[    0.000000] OF: reserved mem: 0x0000000086400000..0x00000000867fffff (4096 KiB) nomap non-reusable reserved@86400000
+[    0.000000] OF: reserved mem: 0x0000000086c00000..0x000000008d5fffff (108544 KiB) nomap non-reusable mpss@86c00000
+[    0.000000] OF: reserved mem: 0x000000008d600000..0x000000008e7fffff (18432 KiB) nomap non-reusable adsp@8d600000
+[    0.000000] OF: reserved mem: 0x0000000090000000..0x0000000090000fff (4 KiB) nomap non-reusable dfps-data@90000000
+[    0.000000] OF: reserved mem: 0x0000000090001000..0x00000000906ad97f (6834 KiB) nomap non-reusable cont-splash@90001000
+[    0.000000] OF: reserved mem: 0x0000000091400000..0x0000000091afffff (7168 KiB) nomap non-reusable venus@91400000
+[    0.000000] OF: reserved mem: 0x0000000092000000..0x00000000920fffff (1024 KiB) nomap non-reusable mba@92000000
+[    0.000000] OF: reserved mem: 0x0000000093000000..0x00000000931fffff (2048 KiB) nomap non-reusable gps@93000000
+[    0.000000] Reserved memory: created DMA memory pool at 0x0000000095000000, size 0 MiB
+[    0.000000] OF: reserved mem: initialized node zap@95000000, compatible id shared-dma-pool
+[    0.000000] OF: reserved mem: 0x0000000095000000..0x0000000095001fff (8 KiB) nomap non-reusable zap@95000000
+[    0.000000] OF: reserved mem: 0x00000000f2d00000..0x00000000f2e7ffff (1536 KiB) nomap non-reusable rmtfs@f2d00000
+[    0.000000] OF: reserved mem: 0x0000000084a00000..0x00000000862fffff (25600 KiB) nomap non-reusable qseecom@84a00000
+[    0.000000] OF: reserved mem: 0x000000008e800000..0x000000008eefffff (7168 KiB) nomap non-reusable wcnss@8e800000
+[    0.000000] OF: reserved mem: 0x000000009ff00000..0x000000009fffffff (1024 KiB) map non-reusable ramoops@9ff00000
+[    0.000000] NUMA: Faking a node at [mem 0x0000000010000000-0x00000000ffffffff]
+[    0.000000] NODE_DATA(0) allocated [mem 0xff86de80-0xff8704ff]
+[    0.000000] cma: Reserved 32 MiB at 0x00000000fd800000
+[    0.000000] psci: probing for conduit method from DT.
+[    0.000000] psci: PSCIv1.0 detected in firmware.
+[    0.000000] psci: Using standard PSCI v0.2 function IDs
+[    0.000000] psci: MIGRATE_INFO_TYPE not supported.
+[    0.000000] psci: SMC Calling Convention v1.0
+[    0.000000] psci: OSI mode supported.
+[    0.000000] psci: [Firmware Bug]: failed to set PC mode: -1
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000010000000-0x00000000ffffffff]
+[    0.000000]   DMA32    empty
+[    0.000000]   Normal   empty
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000010000000-0x00000000849fffff]
+[    0.000000]   node   0: [mem 0x0000000084a00000-0x00000000867fffff]
+[    0.000000]   node   0: [mem 0x0000000086800000-0x0000000086bfffff]
+[    0.000000]   node   0: [mem 0x0000000086c00000-0x000000008eefffff]
+[    0.000000]   node   0: [mem 0x000000008ef00000-0x000000008fffffff]
+[    0.000000]   node   0: [mem 0x0000000090000000-0x00000000906acfff]
+[    0.000000]   node   0: [mem 0x00000000906ae000-0x00000000913fffff]
+[    0.000000]   node   0: [mem 0x0000000091400000-0x0000000091afffff]
+[    0.000000]   node   0: [mem 0x0000000091b00000-0x0000000091ffffff]
+[    0.000000]   node   0: [mem 0x0000000092000000-0x00000000920fffff]
+[    0.000000]   node   0: [mem 0x0000000092100000-0x0000000092ffffff]
+[    0.000000]   node   0: [mem 0x0000000093000000-0x00000000931fffff]
+[    0.000000]   node   0: [mem 0x0000000093200000-0x0000000094ffffff]
+[    0.000000]   node   0: [mem 0x0000000095000000-0x0000000095001fff]
+[  t.keymaster=1 ddr_sorting=undo androidboot.serialno=3e6906670904 androidboot.secureboot=1 androidboot.product.region=cn androidboot.bootloader=MSM8953_DAISY1.0_20191118220928 androidboot.baseband=msm mdss_mdp.panel=1:dsi:0:qcom,mdss_dsi_td4310_ebbg_fhdplus_video_e7:wpoint=00:1:none:cfg:single_dsi
+[    0.000000] Unknown kernel command line parameters "nokaslr ddr_sorting=undo", will be passed to user space.
+[    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.000000] Dentry cache hash table entries: 524288 (order: 10, 4194304 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+[    0.000000] software IO TLB: SWIOTLB bounce buffer size adjusted to 3MB
+[    0.000000] software IO TLB: area num 8.
+[    0.000000] software IO TLB: SWIOTLB bounce buffer size roundup to 4MB
+[    0.000000] software IO TLB: mapped [mem 0x00000000f9138000-0x00000000f9538000] (4MB)
+[    0.000000] Fallback order for Node 0: 0 
+[    0.000000] Built 1 zon    0.000001] sched_clock: 56 bits at 19MHz, resolution 52ns, wraps every 4398046511078ns
+[    0.000345] Console: colour dummy device 80x25
+[    0.000362] printk: legacy console [tty0] enabled
+[    0.001604] Calibrating delay loop (skipped), value calculated using timer frequency.. 38.40 BogoMIPS (lpj=76800)
+[    0.001642] pid_max: default: 32768 minimum: 301
+[    0.002023] Mount-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.002067] Mountpoint-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.002509] VFS: Finished mounting rootfs on nullfs
+[    0.005785] rcu: Hierarchical SRCU implementation.
+[    0.005822] rcu: 	Max phase no-delay instances is 1000.
+[    0.006131] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.013623] smp: Bringing up secondary CPUs ...
+[    0.014536] Detected VIPT I-cache on CPU1
+[    0.014815] CPU1: Booted secondary processor 0x0000000001 [0x410fd034]
+[    0.015774] Detected VIPT I-cache on CPU2
+[    0.015995]
+[missed 15378 bytes]
+[    3.005204] mmc0: new HS400 MMC card at address 0001
+[    3.013986] mmcblk0: mmc0:0001 RH64AB 58.2 GiB
+[    3.057077] mmcblk0boot0: mmc0:0001 RH64AB 4.00 MiB
+[    3.082133] mmcblk0rpmb: mmc0:0001 RH64AB 4.00 MiB, chardev (509:0)

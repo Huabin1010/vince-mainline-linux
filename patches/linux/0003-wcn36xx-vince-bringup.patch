@@ -1,0 +1,133 @@
+diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
+index c3f086087..fbeef2328 100644
+--- a/drivers/net/wireless/ath/wcn36xx/main.c
++++ b/drivers/net/wireless/ath/wcn36xx/main.c
+@@ -18,9 +18,14 @@
+ 
+ #include <linux/module.h>
+ #include <linux/firmware.h>
++#include <linux/etherdevice.h>
+ #include <linux/platform_device.h>
+ #include <linux/of.h>
+ #include <linux/of_address.h>
++#include <linux/of_net.h>
++#include <linux/kernel_read_file.h>
++#include <linux/limits.h>
++#include <linux/vmalloc.h>
+ #include <linux/rpmsg.h>
+ #include <linux/soc/qcom/smem_state.h>
+ #include <linux/soc/qcom/wcnss_ctrl.h>
+@@ -1555,13 +1560,90 @@ static int wcn36xx_platform_get_resources(struct wcn36xx *wcn,
+ 	return ret;
+ }
+ 
++/*
++ * request_firmware() reads through init_task's root (initramfs after
++ * switch_root). Vince stages factory MAC on userdata at
++ * /lib/firmware/wlan/mac.bin — that file is invisible to initns, so
++ * probe fell back to DT 02:00:00:00:00:01. Read via the caller's
++ * mount namespace (modprobe / udev) instead.
++ */
++static int wcn36xx_mac_from_path(const char *path, u8 *mac)
++{
++	void *buf = NULL;
++	ssize_t n;
++	u8 tmp[ETH_ALEN] __aligned(2);
++
++	n = kernel_read_file_from_path(path, 0, &buf, INT_MAX, NULL,
++				       READING_FIRMWARE);
++	if (n < 0)
++		return n;
++	if (n < ETH_ALEN) {
++		vfree(buf);
++		return -EINVAL;
++	}
++	memcpy(tmp, buf, ETH_ALEN);
++	vfree(buf);
++	if (!is_valid_ether_addr(tmp))
++		return -EINVAL;
++	ether_addr_copy(mac, tmp);
++	return 0;
++}
++
++static void wcn36xx_set_perm_mac(struct platform_device *pdev,
++				 struct ieee80211_hw *hw)
++{
++	static const char * const paths[] = {
++		"/lib/firmware/wlan/mac.bin",
++		"/usr/lib/firmware/wlan/mac.bin",
++	};
++	const struct firmware *macfw = NULL;
++	u8 mac[ETH_ALEN] __aligned(2);
++	unsigned int i;
++	int rc;
++
++	for (i = 0; i < ARRAY_SIZE(paths); i++) {
++		rc = wcn36xx_mac_from_path(paths[i], mac);
++		if (!rc) {
++			wcn36xx_info("mac address from %s: %pM\n",
++				     paths[i], mac);
++			SET_IEEE80211_PERM_ADDR(hw, mac);
++			return;
++		}
++	}
++
++	rc = request_firmware(&macfw, "wlan/mac.bin", &pdev->dev);
++	if (!rc && macfw && macfw->size >= ETH_ALEN) {
++		memcpy(mac, macfw->data, ETH_ALEN);
++		release_firmware(macfw);
++		macfw = NULL;
++		if (is_valid_ether_addr(mac)) {
++			wcn36xx_info("mac address from firmware: %pM\n", mac);
++			SET_IEEE80211_PERM_ADDR(hw, mac);
++			return;
++		}
++		wcn36xx_err("wlan/mac.bin invalid %pM\n", mac);
++	} else if (macfw) {
++		release_firmware(macfw);
++	}
++
++	rc = of_get_mac_address(pdev->dev.of_node, mac);
++	if (!rc && is_valid_ether_addr(mac)) {
++		wcn36xx_info("mac address from DT: %pM\n", mac);
++		SET_IEEE80211_PERM_ADDR(hw, mac);
++		return;
++	}
++
++	eth_random_addr(mac);
++	wcn36xx_info("mac address random: %pM\n", mac);
++	SET_IEEE80211_PERM_ADDR(hw, mac);
++}
++
+ static int wcn36xx_probe(struct platform_device *pdev)
+ {
+ 	struct ieee80211_hw *hw;
+ 	struct wcn36xx *wcn;
+ 	void *wcnss;
+ 	int ret;
+-	const u8 *addr;
+ 	int n_channels;
+ 
+ 	wcn36xx_dbg(WCN36XX_DBG_MAC, "platform probe\n");
+@@ -1620,15 +1702,7 @@ static int wcn36xx_probe(struct platform_device *pdev)
+ 		goto out_wq;
+ 	}
+ 
+-	addr = of_get_property(pdev->dev.of_node, "local-mac-address", &ret);
+-	if (addr && ret != ETH_ALEN) {
+-		wcn36xx_err("invalid local-mac-address\n");
+-		ret = -EINVAL;
+-		goto out_destroy_ept;
+-	} else if (addr) {
+-		wcn36xx_info("mac address: %pM\n", addr);
+-		SET_IEEE80211_PERM_ADDR(wcn->hw, addr);
+-	}
++	wcn36xx_set_perm_mac(pdev, hw);
+ 
+ 	ret = wcn36xx_platform_get_resources(wcn, pdev);
+ 	if (ret)
+@@ -1697,3 +1771,4 @@ MODULE_DESCRIPTION("Qualcomm Atheros WCN3660/3680 wireless driver");
+ MODULE_LICENSE("Dual BSD/GPL");
+ MODULE_AUTHOR("Eugene Krasnikov k.eugene.e@gmail.com");
+ MODULE_FIRMWARE(WLAN_NV_FILE);
++MODULE_FIRMWARE("wlan/mac.bin");

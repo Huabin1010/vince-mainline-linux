@@ -4,16 +4,21 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 /* Kept open so TIOCCONS keeps sending printk to the USB ACM gadget. */
 static int gs0_fd = -1;
+static pid_t cons_pid = -1;
 
 static const char *userdata_paths[] = {
 	"/dev/disk/by-partlabel/userdata",
@@ -22,6 +27,9 @@ static const char *userdata_paths[] = {
 	"/dev/block/by-name/userdata",
 	NULL,
 };
+
+static void attach_usb_console(void);
+static void spawn_acm_sh(void);
 
 static void mkpath(const char *path)
 {
@@ -36,6 +44,20 @@ static void setup_usb_acm(void)
 {
 }
 
+static void klog(const char *s)
+{
+	int fd;
+
+	if (!s)
+		return;
+	fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		(void)!write(fd, s, strlen(s));
+		close(fd);
+	}
+	dprintf(STDERR_FILENO, "%s", s);
+}
+
 static void gs_write(const char *s)
 {
 	if (gs0_fd < 0 || !s)
@@ -45,16 +67,29 @@ static void gs_write(const char *s)
 
 static void attach_usb_console(void)
 {
-	pid_t pid = fork();
+	cons_pid = fork();
 
-	if (pid != 0)
+	if (cons_pid != 0)
 		return;
 
 	for (;;) {
-		gs0_fd = open("/dev/ttyGS0", O_RDWR | O_NOCTTY);
-		if (gs0_fd >= 0)
-			break;
-		usleep(100000);
+		int fl;
+		struct termios t;
+
+		gs0_fd = open("/dev/ttyGS0", O_RDWR | O_NOCTTY | O_NONBLOCK);
+		if (gs0_fd < 0) {
+			usleep(100000);
+			continue;
+		}
+		if (!tcgetattr(gs0_fd, &t)) {
+			t.c_cflag |= CREAD | CLOCAL;
+			t.c_cflag &= ~HUPCL;
+			tcsetattr(gs0_fd, TCSANOW, &t);
+		}
+		fl = fcntl(gs0_fd, F_GETFL, 0);
+		if (fl >= 0)
+			fcntl(gs0_fd, F_SETFL, fl & ~O_NONBLOCK);
+		break;
 	}
 	gs_write("\r\ninitramfs: USB console on ttyGS0\r\n");
 
@@ -83,14 +118,26 @@ static void attach_usb_console(void)
 
 static void release_stdio_for_systemd(void)
 {
+	/* The kmsg copier holds ttyGS0. serial-getty cannot start until
+	 * it is gone; Type=idle getty also waits for a quiet boot. */
+	if (cons_pid > 0) {
+		kill(cons_pid, SIGKILL);
+		waitpid(cons_pid, NULL, 0);
+		cons_pid = -1;
+	}
 }
 
 static void die(const char *msg)
 {
-	dprintf(STDERR_FILENO, "initramfs: %s\n", msg);
+	char m[192];
+
+	snprintf(m, sizeof(m), "vince-init: FATAL %s\n", msg);
+	klog(m);
 	setup_usb_acm();
 	attach_usb_console();
-	dprintf(STDERR_FILENO, "initramfs: %s (halted, USB console up)\n", msg);
+	spawn_acm_sh();
+	snprintf(m, sizeof(m), "vince-init: halted (%s), ACM shell up\n", msg);
+	klog(m);
 	for (;;)
 		sleep(3600);
 }
@@ -168,21 +215,36 @@ static const char *find_userdata(void)
 	const char *p;
 
 	for (int i = 0; i < 240; i++) {
-		if (i == 0 || i % 20 == 0)
-			dprintf(STDERR_FILENO, "initramfs: waiting for disk (%ds)\n",
-				i / 4);
+		if (i == 0 || i % 20 == 0) {
+			char m[72];
+
+			snprintf(m, sizeof(m),
+				 "vince-init: waiting for disk (%ds)\n", i / 4);
+			klog(m);
+		}
 		trigger_block_uevents();
 		for (int j = 0; userdata_paths[j]; j++) {
 			if (!access(userdata_paths[j], F_OK)) {
-				dprintf(STDERR_FILENO, "initramfs: root %s\n",
-					userdata_paths[j]);
+				{
+					char m[96];
+
+					snprintf(m, sizeof(m),
+						 "vince-init: root %s\n",
+						 userdata_paths[j]);
+					klog(m);
+				}
 				return userdata_paths[j];
 			}
 		}
 		p = find_by_partname();
 		if (p) {
-			dprintf(STDERR_FILENO, "initramfs: root %s (partname)\n",
-				p);
+			{
+				char m[96];
+
+				snprintf(m, sizeof(m),
+					 "vince-init: root %s (partname)\n", p);
+				klog(m);
+			}
 			return p;
 		}
 		usleep(250000);
@@ -292,7 +354,19 @@ static void deploy_overlay(void)
 	if (access("/overlay", F_OK))
 		return;
 	deploy_dir("/overlay", "/newroot");
-	gs_write("initramfs: overlay installed on userdata\r\n");
+	klog("vince-init: overlay installed on userdata\n");
+}
+
+static void spawn_acm_sh(void)
+{
+	pid_t pid = fork();
+
+	if (pid != 0)
+		return;
+	execl("/usr/local/sbin/vince-acm-sh", "vince-acm-sh", (char *)NULL);
+	execl("/vince-acm-sh", "vince-acm-sh", (char *)NULL);
+	klog("vince-init: vince-acm-sh missing\n");
+	_exit(1);
 }
 
 int main(void)
@@ -311,7 +385,9 @@ int main(void)
 
 	setup_usb_acm();
 	attach_usb_console();
-	dprintf(STDERR_FILENO, "initramfs: looking for userdata\n");
+	klog("vince-init: looking for userdata\n");
+
+	/* No simplefb in the working tree. Do not stall boot waiting for fb0. */
 
 	rootdev = find_userdata();
 	if (!rootdev)
@@ -329,6 +405,11 @@ int main(void)
 	}
 
 	deploy_overlay();
+	mkdir_p("/newroot/usr/local/sbin");
+	copy_file("/vince-acm-sh", "/newroot/vince-acm-sh", 0755);
+	copy_file("/vince-acm-sh", "/newroot/usr/local/sbin/vince-acm-sh", 0755);
+	copy_file("/vince-load-drm", "/newroot/vince-load-drm", 0755);
+	copy_file("/vince-load-drm", "/newroot/usr/local/sbin/vince-load-drm", 0755);
 
 	mkpath("/newroot/proc");
 	mkpath("/newroot/sys");
@@ -348,8 +429,13 @@ int main(void)
 	if (chroot("."))
 		die("chroot failed");
 
-	dprintf(STDERR_FILENO, "initramfs: exec /sbin/init\n");
-	release_stdio_for_systemd();
+	klog("vince-init: exec /sbin/init\n");
+	/* Do not load msm here. Original working boot loaded it from
+	 * display-unblank after udev; finit_module in init left a black
+	 * KMS scanout and the HUD never appeared. */
+	/* Keep the kmsg copier. Kernel console owns ttyGS0 (echo-only);
+	 * a competing login on the same gadget never ran commands
+	 * (Lineage used UART earlycon + ADB, not ACM getty). */
 	execl("/sbin/init", "init", NULL);
 	die("exec /sbin/init failed");
 }
