@@ -27,7 +27,7 @@ if [[ -d "$ROOT/rootfs-overlay" ]]; then
 	mkdir -p "$STAGING/overlay/etc/systemd/system/"{sysinit.target.wants,multi-user.target.wants,getty.target.wants}
 	mkdir -p "$STAGING/overlay/usr/local/sbin"
 
-	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh vince-docker-prep.sh vince-wlan-start.sh vince-gpu-libs.sh; do
+	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh vince-docker-prep.sh vince-wlan-start.sh vince-gpu-libs.sh vince-wifi-tune.sh; do
 		if [[ -f "$STAGING/overlay/usr/local/sbin/$f" ]]; then
 			chmod 755 "$STAGING/overlay/usr/local/sbin/$f"
 		fi
@@ -90,6 +90,8 @@ if [[ -d "$ROOT/rootfs-overlay" ]]; then
 		"$STAGING/overlay/etc/systemd/system/sysinit.target.wants/display-unblank.service"
 	ln -sfn ../vince-wlan-start.service \
 		"$STAGING/overlay/etc/systemd/system/sysinit.target.wants/vince-wlan-start.service"
+	ln -sfn ../vince-iptables-legacy.service \
+		"$STAGING/overlay/etc/systemd/system/sysinit.target.wants/vince-iptables-legacy.service"
 	ln -sfn ../vince-gpu-libs.service \
 		"$STAGING/overlay/etc/systemd/system/multi-user.target.wants/vince-gpu-libs.service"
 	# Socket-activate docker; do not block multi-user on dockerd.
@@ -166,6 +168,21 @@ if [[ -d "$MODDIR" ]]; then
 		install -D -m 644 "$WCN36XX" \
 			"$STAGING/overlay/lib/modules/$KVER/kernel/drivers/net/wireless/ath/wcn36xx/wcn36xx.ko"
 	fi
+	# ufw / iptables-legacy needs these xt_* modules (see config/vince.fragment).
+	for rel in \
+		kernel/net/netfilter/xt_limit.ko \
+		kernel/net/netfilter/xt_multiport.ko \
+		kernel/net/netfilter/xt_hl.ko \
+		kernel/net/netfilter/xt_comment.ko \
+		kernel/net/netfilter/xt_state.ko \
+		kernel/net/ipv6/netfilter/ip6t_rt.ko \
+		kernel/net/ipv6/netfilter/ip6t_hl.ko
+	do
+		src="$MODDIR/$KVER/$rel"
+		[[ -f "$src" ]] || continue
+		echo "==> Adding $(basename "$src") (ufw/iptables)"
+		install -D -m 644 "$src" "$STAGING/overlay/lib/modules/$KVER/$rel"
+	done
 fi
 
 # cfg80211 is builtin and looks up regulatory.db before userdata is mounted.

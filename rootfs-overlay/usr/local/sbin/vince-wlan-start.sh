@@ -52,5 +52,9 @@ for d in /sys/class/rfkill/*; do
 done
 rfkill unblock all >/dev/null 2>&1 || true
 
+if [ -x /usr/local/sbin/vince-wifi-tune.sh ]; then
+	/usr/local/sbin/vince-wifi-tune.sh || true
+fi
+
 klog "vince-diag: wlan=$(ls /sys/class/net 2>/dev/null | tr '\n' ' ') mac=$(cat /sys/class/net/wlan0/address 2>/dev/null)"
 exit 0

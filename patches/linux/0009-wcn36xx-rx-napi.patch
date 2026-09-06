@@ -1,0 +1,456 @@
+From: Vince bring-up <vince@local>
+Subject: [PATCH] wcn36xx: NAPI RX instead of IRQF_ONESHOT thread
+
+Panel-on 5 GHz TCP stays ~6 Mbps with a FIFO-50 RX thread: MDSS
+video-mode scanout contends BIMC, and ONESHOT + level-high also
+collapses if the IRQ is moved off CPU0.
+
+- Dummy ndev + NAPI poll drains DXE RX rings with a budget
+- Hardirq masks+acks, then napi_schedule; no IRQF_ONESHOT
+- ieee80211_rx_napi from poll (GRO actually runs)
+- debugfs rx_stats: irq/poll/alloc_fail/reused/ring_max
+
+Also in main.c (not fully in this diff if other local patches
+touch that file): wcn36xx_dxe_napi_init/deinit around probe/remove,
+spin_lock_init(&wcn->dxe_int_lock) before wcn36xx_dxe_init().
+
+diff --git a/drivers/net/wireless/ath/wcn36xx/debug.c b/drivers/net/wireless/ath/wcn36xx/debug.c
+index 58b3c0501..6db85ca99 100644
+--- a/drivers/net/wireless/ath/wcn36xx/debug.c
++++ b/drivers/net/wireless/ath/wcn36xx/debug.c
+@@ -173,6 +173,30 @@ static const struct file_operations fops_wcn36xx_firmware_feat_caps = {
+ 	.read = read_file_firmware_feature_caps,
+ };
+ 
++static ssize_t read_file_rx_stats(struct file *file, char __user *user_buf,
++				  size_t count, loff_t *ppos)
++{
++	struct wcn36xx *wcn = file->private_data;
++	char buf[512];
++	int len;
++
++	len = scnprintf(buf, sizeof(buf),
++			"irq=%llu poll=%llu complete=%llu\n"
++			"pkts=%llu bytes=%llu\n"
++			"alloc_fail=%llu reused=%llu ring_max=%u\n",
++			wcn->rx_irq_count, wcn->rx_poll, wcn->rx_poll_complete,
++			wcn->rx_packets, wcn->rx_bytes,
++			wcn->rx_alloc_fail, wcn->rx_reused,
++			wcn->rx_ring_used_max);
++
++	return simple_read_from_buffer(user_buf, count, ppos, buf, len);
++}
++
++static const struct file_operations fops_wcn36xx_rx_stats = {
++	.open = simple_open,
++	.read = read_file_rx_stats,
++};
++
+ #define ADD_FILE(name, mode, fop, priv_data)		\
+ 	do {							\
+ 		struct dentry *d;				\
+@@ -202,6 +226,7 @@ void wcn36xx_debugfs_init(struct wcn36xx *wcn)
+ 	ADD_FILE(dump, 0200, &fops_wcn36xx_dump, wcn);
+ 	ADD_FILE(firmware_feat_caps, 0200,
+ 		 &fops_wcn36xx_firmware_feat_caps, wcn);
++	ADD_FILE(rx_stats, 0444, &fops_wcn36xx_rx_stats, wcn);
+ }
+ 
+ void wcn36xx_debugfs_exit(struct wcn36xx *wcn)
+diff --git a/drivers/net/wireless/ath/wcn36xx/debug.h b/drivers/net/wireless/ath/wcn36xx/debug.h
+index 7116d96e0..3b54554d7 100644
+--- a/drivers/net/wireless/ath/wcn36xx/debug.h
++++ b/drivers/net/wireless/ath/wcn36xx/debug.h
+@@ -32,6 +32,7 @@ struct wcn36xx_dfs_entry {
+ 	struct wcn36xx_dfs_file file_bmps_switcher;
+ 	struct wcn36xx_dfs_file file_dump;
+ 	struct wcn36xx_dfs_file file_firmware_feat_caps;
++	struct wcn36xx_dfs_file file_rx_stats;
+ };
+ 
+ void wcn36xx_debugfs_init(struct wcn36xx *wcn);
+diff --git a/drivers/net/wireless/ath/wcn36xx/dxe.c b/drivers/net/wireless/ath/wcn36xx/dxe.c
+index 5a0ef2295..68496fd1b 100644
+--- a/drivers/net/wireless/ath/wcn36xx/dxe.c
++++ b/drivers/net/wireless/ath/wcn36xx/dxe.c
+@@ -23,10 +23,14 @@
+ #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+ 
+ #include <linux/interrupt.h>
++#include <linux/netdevice.h>
+ #include <linux/soc/qcom/smem_state.h>
+ #include "wcn36xx.h"
+ #include "txrx.h"
+ 
++#define WCN36XX_DXE_INT_RX	(WCN36XX_DXE_INT_CH1_MASK | WCN36XX_DXE_INT_CH3_MASK)
++#define WCN36XX_INT_MASK_RX	(WCN36XX_INT_MASK_CHAN_RX_L | WCN36XX_INT_MASK_CHAN_RX_H)
++
+ static void wcn36xx_ccu_write_register(struct wcn36xx *wcn, int addr, int data)
+ {
+ 	wcn36xx_dbg(WCN36XX_DBG_DXE,
+@@ -259,8 +263,10 @@ static void wcn36xx_dxe_init_tx_bd(struct wcn36xx_dxe_ch *ch,
+ 
+ static int wcn36xx_dxe_enable_ch_int(struct wcn36xx *wcn, u16 wcn_ch)
+ {
++	unsigned long flags;
+ 	int reg_data = 0;
+ 
++	spin_lock_irqsave(&wcn->dxe_int_lock, flags);
+ 	wcn36xx_dxe_read_register(wcn,
+ 				  WCN36XX_DXE_INT_MASK_REG,
+ 				  &reg_data);
+@@ -270,13 +276,16 @@ static int wcn36xx_dxe_enable_ch_int(struct wcn36xx *wcn, u16 wcn_ch)
+ 	wcn36xx_dxe_write_register(wcn,
+ 				   WCN36XX_DXE_INT_MASK_REG,
+ 				   (int)reg_data);
++	spin_unlock_irqrestore(&wcn->dxe_int_lock, flags);
+ 	return 0;
+ }
+ 
+ static void wcn36xx_dxe_disable_ch_int(struct wcn36xx *wcn, u16 wcn_ch)
+ {
++	unsigned long flags;
+ 	int reg_data = 0;
+ 
++	spin_lock_irqsave(&wcn->dxe_int_lock, flags);
+ 	wcn36xx_dxe_read_register(wcn,
+ 				  WCN36XX_DXE_INT_MASK_REG,
+ 				  &reg_data);
+@@ -286,6 +295,7 @@ static void wcn36xx_dxe_disable_ch_int(struct wcn36xx *wcn, u16 wcn_ch)
+ 	wcn36xx_dxe_write_register(wcn,
+ 				   WCN36XX_DXE_INT_MASK_REG,
+ 				   (int)reg_data);
++	spin_unlock_irqrestore(&wcn->dxe_int_lock, flags);
+ }
+ 
+ static int wcn36xx_dxe_fill_skb(struct device *dev,
+@@ -539,11 +549,32 @@ static irqreturn_t wcn36xx_irq_tx_complete(int irq, void *dev)
+ 	return IRQ_HANDLED;
+ }
+ 
++static void wcn36xx_dxe_rx_irq_ack(struct wcn36xx *wcn)
++{
++	wcn36xx_dxe_write_register(wcn, WCN36XX_DXE_0_INT_CLR,
++				   WCN36XX_INT_MASK_RX);
++	wcn36xx_dxe_write_register(wcn, WCN36XX_DXE_0_INT_DONE_CLR,
++				   WCN36XX_INT_MASK_RX);
++	wcn36xx_dxe_write_register(wcn, WCN36XX_DXE_0_INT_ED_CLR,
++				   WCN36XX_INT_MASK_RX);
++	wcn36xx_dxe_write_register(wcn, WCN36XX_DXE_0_INT_ERR_CLR,
++				   WCN36XX_INT_MASK_RX);
++}
++
+ static irqreturn_t wcn36xx_irq_rx_ready(int irq, void *dev)
+ {
+ 	struct wcn36xx *wcn = dev;
++	int int_src;
++
++	wcn->rx_irq_count++;
++	wcn36xx_dxe_read_register(wcn, WCN36XX_DXE_INT_SRC_RAW_REG, &int_src);
++	if (!(int_src & WCN36XX_DXE_INT_RX))
++		return IRQ_NONE;
+ 
+-	wcn36xx_dxe_rx_frame(wcn);
++	/* Mask then ack so the Level line drops; NAPI re-enables. */
++	wcn36xx_dxe_disable_ch_int(wcn, WCN36XX_INT_MASK_RX);
++	wcn36xx_dxe_rx_irq_ack(wcn);
++	napi_schedule(&wcn->napi);
+ 
+ 	return IRQ_HANDLED;
+ }
+@@ -559,8 +590,8 @@ static int wcn36xx_dxe_request_irqs(struct wcn36xx *wcn)
+ 		goto out_err;
+ 	}
+ 
+-	ret = request_irq(wcn->rx_irq, wcn36xx_irq_rx_ready, IRQF_TRIGGER_HIGH,
+-			  "wcn36xx_rx", wcn);
++	ret = request_irq(wcn->rx_irq, wcn36xx_irq_rx_ready,
++			  IRQF_TRIGGER_HIGH, "wcn36xx_rx", wcn);
+ 	if (ret) {
+ 		wcn36xx_err("failed to alloc rx irq\n");
+ 		goto out_txirq;
+@@ -582,105 +613,130 @@ static int wcn36xx_rx_handle_packets(struct wcn36xx *wcn,
+ 				     u32 ctrl,
+ 				     u32 en_mask,
+ 				     u32 int_mask,
+-				     u32 status_reg)
++				     u32 status_reg,
++				     int budget)
+ {
+ 	struct wcn36xx_dxe_desc *dxe;
+ 	struct wcn36xx_dxe_ctl *ctl;
++	struct sk_buff_head rxq;
+ 	dma_addr_t  dma_addr;
+ 	struct sk_buff *skb;
+ 	u32 int_reason;
+-	int ret;
++	int ret, processed = 0;
++
++	if (budget <= 0)
++		return 0;
++
++	__skb_queue_head_init(&rxq);
+ 
+ 	wcn36xx_dxe_read_register(wcn, status_reg, &int_reason);
+-	wcn36xx_dxe_write_register(wcn, WCN36XX_DXE_0_INT_CLR, int_mask);
+ 
+ 	if (int_reason & WCN36XX_CH_STAT_INT_ERR_MASK) {
+ 		wcn36xx_dxe_write_register(wcn,
+ 					   WCN36XX_DXE_0_INT_ERR_CLR,
+ 					   int_mask);
+-
+ 		wcn36xx_err("DXE IRQ reported error on RX channel\n");
+ 	}
+ 
+-	if (int_reason & WCN36XX_CH_STAT_INT_DONE_MASK)
+-		wcn36xx_dxe_write_register(wcn,
+-					   WCN36XX_DXE_0_INT_DONE_CLR,
+-					   int_mask);
+-
+-	if (int_reason & WCN36XX_CH_STAT_INT_ED_MASK)
+-		wcn36xx_dxe_write_register(wcn,
+-					   WCN36XX_DXE_0_INT_ED_CLR,
+-					   int_mask);
+-
+-	if (!(int_reason & (WCN36XX_CH_STAT_INT_DONE_MASK |
+-			    WCN36XX_CH_STAT_INT_ED_MASK)))
+-		return 0;
+-
+ 	spin_lock(&ch->lock);
+ 
+ 	ctl = ch->head_blk_ctl;
+ 	dxe = ctl->desc;
+ 
+-	while (!(READ_ONCE(dxe->ctrl) & WCN36xx_DXE_CTRL_VLD)) {
+-		/* do not read until we own DMA descriptor */
++	while (processed < budget &&
++	       !(READ_ONCE(dxe->ctrl) & WCN36xx_DXE_CTRL_VLD)) {
+ 		dma_rmb();
+ 
+-		/* read/modify DMA descriptor */
+ 		skb = ctl->skb;
+ 		dma_addr = dxe->dst_addr_l;
+ 		ret = wcn36xx_dxe_fill_skb(wcn->dev, ctl, GFP_ATOMIC);
+-		if (0 == ret) {
+-			/* new skb allocation ok. Use the new one and queue
+-			 * the old one to network system.
+-			 */
++		if (ret == 0) {
+ 			dma_unmap_single(wcn->dev, dma_addr, WCN36XX_PKT_SIZE,
+-					DMA_FROM_DEVICE);
+-			wcn36xx_rx_skb(wcn, skb);
++					 DMA_FROM_DEVICE);
++			__skb_queue_tail(&rxq, skb);
++		} else {
++			wcn->rx_alloc_fail++;
++			wcn->rx_reused++;
+ 		}
+-		/* else keep old skb not submitted and reuse it for rx DMA
+-		 * (dropping the packet that it contained)
+-		 */
+ 
+-		/* flush descriptor changes before re-marking as valid */
+ 		dma_wmb();
+ 		dxe->ctrl = ctrl;
+ 
+ 		ctl = ctl->next;
+ 		dxe = ctl->desc;
++		processed++;
+ 	}
+-	wcn36xx_dxe_write_register(wcn, WCN36XX_DXE_ENCH_ADDR, en_mask);
+ 
++	if (processed > wcn->rx_ring_used_max)
++		wcn->rx_ring_used_max = processed;
++
++	wcn36xx_dxe_write_register(wcn, WCN36XX_DXE_ENCH_ADDR, en_mask);
+ 	ch->head_blk_ctl = ctl;
+ 
+ 	spin_unlock(&ch->lock);
+ 
+-	return 0;
++	while ((skb = __skb_dequeue(&rxq)))
++		wcn36xx_rx_skb(wcn, skb);
++
++	return processed;
+ }
+ 
+-void wcn36xx_dxe_rx_frame(struct wcn36xx *wcn)
++static int wcn36xx_rx_napi_poll(struct napi_struct *napi, int budget)
+ {
+-	int int_src;
++	struct wcn36xx *wcn = container_of(napi, struct wcn36xx, napi);
++	int done = 0, n, int_src;
++
++	wcn->rx_poll++;
++
++	n = wcn36xx_rx_handle_packets(wcn, &wcn->dxe_rx_h_ch,
++				      WCN36XX_DXE_CTRL_RX_H,
++				      WCN36XX_DXE_INT_CH3_MASK,
++				      WCN36XX_INT_MASK_CHAN_RX_H,
++				      WCN36XX_DXE_CH_STATUS_REG_ADDR_RX_H,
++				      budget - done);
++	done += n;
++
++	if (done < budget) {
++		n = wcn36xx_rx_handle_packets(wcn, &wcn->dxe_rx_l_ch,
++					      WCN36XX_DXE_CTRL_RX_L,
++					      WCN36XX_DXE_INT_CH1_MASK,
++					      WCN36XX_INT_MASK_CHAN_RX_L,
++					      WCN36XX_DXE_CH_STATUS_REG_ADDR_RX_L,
++					      budget - done);
++		done += n;
++	}
+ 
+-	wcn36xx_dxe_read_register(wcn, WCN36XX_DXE_INT_SRC_RAW_REG, &int_src);
++	if (done < budget) {
++		napi_complete_done(napi, done);
++		wcn->rx_poll_complete++;
++		wcn36xx_dxe_enable_ch_int(wcn, WCN36XX_INT_MASK_RX);
++		wcn36xx_dxe_read_register(wcn, WCN36XX_DXE_INT_SRC_RAW_REG,
++					  &int_src);
++		if (int_src & WCN36XX_DXE_INT_RX)
++			napi_schedule(napi);
++	}
+ 
+-	/* RX_LOW_PRI */
+-	if (int_src & WCN36XX_DXE_INT_CH1_MASK)
+-		wcn36xx_rx_handle_packets(wcn, &wcn->dxe_rx_l_ch,
+-					  WCN36XX_DXE_CTRL_RX_L,
+-					  WCN36XX_DXE_INT_CH1_MASK,
+-					  WCN36XX_INT_MASK_CHAN_RX_L,
+-					  WCN36XX_DXE_CH_STATUS_REG_ADDR_RX_L);
+-
+-	/* RX_HIGH_PRI */
+-	if (int_src & WCN36XX_DXE_INT_CH3_MASK)
+-		wcn36xx_rx_handle_packets(wcn, &wcn->dxe_rx_h_ch,
+-					  WCN36XX_DXE_CTRL_RX_H,
+-					  WCN36XX_DXE_INT_CH3_MASK,
+-					  WCN36XX_INT_MASK_CHAN_RX_H,
+-					  WCN36XX_DXE_CH_STATUS_REG_ADDR_RX_H);
+-
+-	if (!int_src)
+-		wcn36xx_warn("No DXE interrupt pending\n");
++	return done;
++}
++
++int wcn36xx_dxe_napi_init(struct wcn36xx *wcn)
++{
++	wcn->napi_ndev = alloc_netdev_dummy(0);
++	if (!wcn->napi_ndev)
++		return -ENOMEM;
++
++	netif_napi_add(wcn->napi_ndev, &wcn->napi, wcn36xx_rx_napi_poll);
++	return 0;
++}
++
++void wcn36xx_dxe_napi_deinit(struct wcn36xx *wcn)
++{
++	if (!wcn->napi_ndev)
++		return;
++
++	netif_napi_del(&wcn->napi);
++	free_netdev(wcn->napi_ndev);
++	wcn->napi_ndev = NULL;
+ }
+ 
+ int wcn36xx_dxe_allocate_mem_pools(struct wcn36xx *wcn)
+@@ -1021,6 +1077,8 @@ int wcn36xx_dxe_init(struct wcn36xx *wcn)
+ 	if (ret < 0)
+ 		goto out_err_irq;
+ 
++	napi_enable(&wcn->napi);
++
+ 	timer_setup(&wcn->tx_ack_timer, wcn36xx_dxe_tx_timer, 0);
+ 
+ 	/* Enable channel interrupts */
+@@ -1053,6 +1111,10 @@ void wcn36xx_dxe_deinit(struct wcn36xx *wcn)
+ 	wcn36xx_dxe_disable_ch_int(wcn, WCN36XX_INT_MASK_CHAN_TX_H);
+ 	wcn36xx_dxe_disable_ch_int(wcn, WCN36XX_INT_MASK_CHAN_TX_L);
+ 
++	synchronize_irq(wcn->rx_irq);
++	synchronize_irq(wcn->tx_irq);
++	napi_disable(&wcn->napi);
++
+ 	free_irq(wcn->tx_irq, wcn);
+ 	free_irq(wcn->rx_irq, wcn);
+ 	timer_delete(&wcn->tx_ack_timer);
+diff --git a/drivers/net/wireless/ath/wcn36xx/dxe.h b/drivers/net/wireless/ath/wcn36xx/dxe.h
+index dd8c684a3..19bdbca1e 100644
+--- a/drivers/net/wireless/ath/wcn36xx/dxe.h
++++ b/drivers/net/wireless/ath/wcn36xx/dxe.h
+@@ -455,7 +455,8 @@ struct wcn36xx_tx_bd;
+ struct wcn36xx_vif;
+ int wcn36xx_dxe_allocate_mem_pools(struct wcn36xx *wcn);
+ void wcn36xx_dxe_free_mem_pools(struct wcn36xx *wcn);
+-void wcn36xx_dxe_rx_frame(struct wcn36xx *wcn);
++int wcn36xx_dxe_napi_init(struct wcn36xx *wcn);
++void wcn36xx_dxe_napi_deinit(struct wcn36xx *wcn);
+ int wcn36xx_dxe_alloc_ctl_blks(struct wcn36xx *wcn);
+ void wcn36xx_dxe_free_ctl_blks(struct wcn36xx *wcn);
+ int wcn36xx_dxe_init(struct wcn36xx *wcn);
+diff --git a/drivers/net/wireless/ath/wcn36xx/txrx.c b/drivers/net/wireless/ath/wcn36xx/txrx.c
+index bd6c4cae8..b46759fc8 100644
+--- a/drivers/net/wireless/ath/wcn36xx/txrx.c
++++ b/drivers/net/wireless/ath/wcn36xx/txrx.c
+@@ -446,7 +446,9 @@ int wcn36xx_rx_skb(struct wcn36xx *wcn, struct sk_buff *skb)
+ 			goto drop;
+ 	}
+ 
+-	ieee80211_rx_irqsafe(wcn->hw, skb);
++	wcn->rx_packets++;
++	wcn->rx_bytes += skb->len;
++	ieee80211_rx_napi(wcn->hw, NULL, skb, &wcn->napi);
+ 
+ 	return 0;
+ 
+diff --git a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+index 7ee79593c..77248a5f9 100644
+--- a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
++++ b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+@@ -19,6 +19,7 @@
+ 
+ #include <linux/completion.h>
+ #include <linux/in6.h>
++#include <linux/netdevice.h>
+ #include <linux/printk.h>
+ #include <linux/spinlock.h>
+ #include <net/mac80211.h>
+@@ -31,7 +32,7 @@
+ #include "debug.h"
+ 
+ #define WLAN_NV_FILE               "wlan/prima/WCNSS_qcom_wlan_nv.bin"
+-#define WCN36XX_AGGR_BUFFER_SIZE 64
++#define WCN36XX_AGGR_BUFFER_SIZE 128
+ 
+ extern unsigned int wcn36xx_dbg_mask;
+ 
+@@ -98,6 +99,7 @@ enum wcn36xx_ampdu_state {
+ #define RF_UNKNOWN	0x0000
+ #define RF_IRIS_WCN3620	0x3620
+ #define RF_IRIS_WCN3660	0x3660
++#define RF_IRIS_WCN3660B	0x366b
+ #define RF_IRIS_WCN3680	0x3680
+ 
+ static inline void buff_to_be(void *buf, size_t len)
+@@ -272,8 +274,21 @@ struct wcn36xx {
+ 	struct wcn36xx_dxe_ch	dxe_rx_l_ch;	/* RX low */
+ 	struct wcn36xx_dxe_ch	dxe_rx_h_ch;	/* RX high */
+ 
++	/* RX NAPI (dummy ndev). Replaces IRQF_ONESHOT threaded IRQ. */
++	struct net_device	*napi_ndev;
++	struct napi_struct	napi;
++	u64			rx_irq_count;
++	u64			rx_poll;
++	u64			rx_poll_complete;
++	u64			rx_packets;
++	u64			rx_bytes;
++	u64			rx_alloc_fail;
++	u64			rx_reused;
++	unsigned int		rx_ring_used_max;
++
+ 	/* For synchronization of DXE resources from BH, IRQ and WQ contexts */
+ 	spinlock_t	dxe_lock;
++	spinlock_t	dxe_int_lock;
+ 	bool                    queues_stopped;
+ 
+ 	/* Memory pools */

@@ -1,0 +1,77 @@
+From: Vince bring-up <vince@local>
+Subject: [PATCH] mdp5: do not ALWAYS-vote 6400 MB/s interconnect
+
+Vince FHD+ 60 Hz is ~560 MB/s of scanout. The hardcoded 6400 MB/s
+ALWAYS vote lets MDP hog BIMC; WCN3660B DXE has no ICC master and
+STA RX falls to ~6 Mbps TCP while the panel is on.
+
+Default peak 800 MB/s (~1.5x pixels). Override with
+msm.mdp5_icc_mbps=6400 for a negative A/B.
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+index 7214fd362..e22802d4e 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+@@ -7,6 +7,7 @@
+ 
+ #include <linux/delay.h>
+ #include <linux/interconnect.h>
++#include <linux/module.h>
+ #include <linux/of_irq.h>
+ 
+ #include <drm/drm_debugfs.h>
+@@ -780,12 +781,34 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
+ 	return ret;
+ }
+ 
++/*
++ * Default 800 MB/s ≈ 1080×2160×4×60 × ~1.5. The old 6400 MB/s ALWAYS vote
++ * starves Pronto DXE (no WCSS ICC master) and drops wlan RX to ~6 Mbps
++ * while the panel is on. 0 = auto (800). Cap 6400.
++ */
++static int mdp5_icc_mbps = 800;
++module_param_named(mdp5_icc_mbps, mdp5_icc_mbps, int, 0644);
++MODULE_PARM_DESC(mdp5_icc_mbps,
++		 "MDP interconnect peak MB/s (default 800; 6400 is legacy max)");
++
++static u32 mdp5_icc_peak(void)
++{
++	int mbps = mdp5_icc_mbps;
++
++	if (mbps <= 0)
++		mbps = 800;
++	if (mbps > 6400)
++		mbps = 6400;
++	return MBps_to_icc(mbps);
++}
++
+ static int mdp5_setup_interconnect(struct platform_device *pdev)
+ {
+ 	struct icc_path *path0 = msm_icc_get(&pdev->dev, "mdp0-mem");
+ 	struct icc_path *path1 = msm_icc_get(&pdev->dev, "mdp1-mem");
+ 	struct icc_path *path_cfg = msm_icc_get(&pdev->dev, "cpu-cfg");
+ 	struct icc_path *path_rot = msm_icc_get(&pdev->dev, "rotator-mem");
++	u32 peak;
+ 
+ 	if (IS_ERR(path0))
+ 		return PTR_ERR(path0);
+@@ -801,12 +824,16 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
+ 		return 0;
+ 	}
+ 
+-	icc_set_bw(path0, 0, MBps_to_icc(6400));
++	peak = mdp5_icc_peak();
++	dev_info(&pdev->dev, "MDP interconnect peak %u kB/s (mdp5_icc_mbps=%d)\n",
++		 peak, mdp5_icc_mbps);
++
++	icc_set_bw(path0, 0, peak);
+ 
+ 	if (!IS_ERR_OR_NULL(path1))
+-		icc_set_bw(path1, 0, MBps_to_icc(6400));
++		icc_set_bw(path1, 0, peak);
+ 	if (!IS_ERR_OR_NULL(path_rot))
+-		icc_set_bw(path_rot, 0, MBps_to_icc(6400));
++		icc_set_bw(path_rot, 0, peak);
+ 	if (!IS_ERR_OR_NULL(path_cfg))
+ 		icc_set_bw(path_cfg, 0, MBps_to_icc(500));
+ 

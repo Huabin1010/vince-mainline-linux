@@ -1,0 +1,12 @@
+[Unit]
+Description=Vince: wlan0 RX throughput tuning
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vince-wifi-tune.sh
+
+[Install]
+WantedBy=multi-user.target

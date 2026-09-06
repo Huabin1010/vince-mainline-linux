@@ -1,0 +1,13 @@
+[Unit]
+Description=Vince: use iptables-legacy for ufw/Docker
+DefaultDependencies=no
+After=local-fs.target
+Before=ufw.service docker.service NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vince-iptables-legacy.sh
+
+[Install]
+WantedBy=sysinit.target

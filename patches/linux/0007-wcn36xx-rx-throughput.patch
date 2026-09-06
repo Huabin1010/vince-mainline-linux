@@ -1,0 +1,66 @@
+From: Vince bring-up <vince@local>
+Subject: [PATCH] wcn36xx: improve RX throughput on WCN3660B
+
+iperf3 on vince (MSM8953 / WCN3660B): TX ~11 Mbps, RX ~0.2 Mbps on both
+2.4G and 5G. Firmware BA windows were too small and RX IRQ did all DXE
+work in hardirq, stalling under CPU load (vince-status HUD).
+
+- Raise AMPDU/BA buffer sizes for Pronto firmware
+- Use threaded RX IRQ (IRQ_WAKE_THREAD + ONESHOT)
+
+diff --git a/drivers/net/wireless/ath/wcn36xx/dxe.c b/drivers/net/wireless/ath/wcn36xx/dxe.c
+--- a/drivers/net/wireless/ath/wcn36xx/dxe.c
++++ b/drivers/net/wireless/ath/wcn36xx/dxe.c
+@@ -540,9 +540,17 @@ static irqreturn_t wcn36xx_irq_tx_complete(int irq, void *dev)
+ 
+ static irqreturn_t wcn36xx_irq_rx_ready(int irq, void *dev)
+ {
++	return IRQ_WAKE_THREAD;
++}
++
++static irqreturn_t wcn36xx_irq_rx_ready_thread(int irq, void *dev)
++{
+ 	struct wcn36xx *wcn = dev;
+ 
+ 	wcn36xx_dxe_rx_frame(wcn);
+ 
+ 	return IRQ_HANDLED;
+ }
+@@ -559,8 +567,10 @@ static int wcn36xx_dxe_request_irqs(struct wcn36xx *wcn)
+ 		goto out_err;
+ 	}
+ 
+-	ret = request_irq(wcn->rx_irq, wcn36xx_irq_rx_ready, IRQF_TRIGGER_HIGH,
+-			  "wcn36xx_rx", wcn);
++	ret = request_threaded_irq(wcn->rx_irq, wcn36xx_irq_rx_ready,
++				   wcn36xx_irq_rx_ready_thread,
++				   IRQF_TRIGGER_HIGH | IRQF_ONESHOT,
++				   "wcn36xx_rx", wcn);
+ 	if (ret) {
+ 		wcn36xx_err("failed to alloc rx irq\n");
+ 		goto out_txirq;
+diff --git a/drivers/net/wireless/ath/wcn36xx/smd.c b/drivers/net/wireless/ath/wcn36xx/smd.c
+--- a/drivers/net/wireless/ath/wcn36xx/smd.c
++++ b/drivers/net/wireless/ath/wcn36xx/smd.c
+@@ -69,8 +69,8 @@ static struct wcn36xx_cfg_val wcn36xx_cfg_vals[] = {
+ 	WCN36XX_CFG_VAL(STATS_PERIOD, 10),
+ 	WCN36XX_CFG_VAL(CFP_MAX_DURATION, 30000),
+ 	WCN36XX_CFG_VAL(FRAME_TRANS_ENABLED, 0),
+-	WCN36XX_CFG_VAL(BA_THRESHOLD_HIGH, 128),
+-	WCN36XX_CFG_VAL(MAX_BA_BUFFERS, 2560),
++	WCN36XX_CFG_VAL(BA_THRESHOLD_HIGH, 256),
++	WCN36XX_CFG_VAL(MAX_BA_BUFFERS, 4096),
+ 	WCN36XX_CFG_VAL(DYNAMIC_PS_POLL_VALUE, 0),
+ 	WCN36XX_CFG_VAL(TX_PWR_CTRL_ENABLE, 1),
+ 	WCN36XX_CFG_VAL(ENABLE_CLOSE_LOOP, 1),
+diff --git a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+--- a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
++++ b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+@@ -31,7 +31,7 @@
+ #include "debug.h"
+ 
+ #define WLAN_NV_FILE               "wlan/prima/WCNSS_qcom_wlan_nv.bin"
+-#define WCN36XX_AGGR_BUFFER_SIZE 64
++#define WCN36XX_AGGR_BUFFER_SIZE 128
+ 
+ extern unsigned int wcn36xx_dbg_mask;

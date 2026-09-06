@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -1858,41 +1859,12 @@ static void gpu_runtime_pin(int pin)
 
 static void cpu_idle_blank(int off)
 {
-	static char saved[MAX_CPU][32];
-	static const char *gov[MAX_CPU];
-	int i, n = ncpu > 0 ? ncpu : 8;
-
-	if (n > MAX_CPU)
-		n = MAX_CPU;
-	for (i = 0; i < n; i++) {
-		char path[80];
-
-		snprintf(path, sizeof(path),
-			 "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_governor",
-			 i);
-		if (off) {
-			int fd = open(path, O_RDONLY | O_CLOEXEC);
-			ssize_t nread;
-
-			if (fd >= 0) {
-				nread = read(fd, saved[i], sizeof(saved[i]) - 1);
-				close(fd);
-				if (nread > 0) {
-					while (nread > 0 &&
-					       (saved[i][nread - 1] == '\n' ||
-						saved[i][nread - 1] == '\r'))
-						nread--;
-					saved[i][nread] = 0;
-					gov[i] = saved[i];
-				}
-			}
-			write_sysfs(path, "powersave\n");
-		} else if (gov[i] && gov[i][0]) {
-			write_sysfs(path, gov[i]);
-		} else {
-			write_sysfs(path, "schedutil\n");
-		}
-	}
+	/*
+	 * Do not force the powersave governor. Pinning all 8 A53s at
+	 * 652 MHz makes WCN3660B miss ACKs; the AP then locks RX at
+	 * MCS 0 until reassociation. Backlight off already saves power.
+	 */
+	(void)off;
 }
 
 static void set_screen(int on)
@@ -4874,6 +4846,7 @@ int main(void)
 	sample_net();
 	sample_uptime();
 	logmsg("hud running");
+	setpriority(PRIO_PROCESS, 0, 10);
 	note_user();
 	t_unblank = nsec_now();
 	for (;;) {
@@ -4989,7 +4962,8 @@ int main(void)
 				dirty();
 			if (contact_armed)
 				dirty();
-			budget = contact_armed ? 0 : 33000000ull;
+			/* 30 fps fb0 blit starves wcn36xx RX ACKs (MCS 0). */
+			budget = contact_armed ? 8000000ull : 100000000ull;
 		}
 		t1 = nsec_now();
 		if (hud_dirty && !screen_off) {

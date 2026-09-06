@@ -65,7 +65,13 @@ make O="$KBUILD_OUTPUT" olddefconfig
 	--module IP_NF_IPTABLES_LEGACY --module IP_NF_FILTER --module IP_NF_NAT \
 	--module IP_NF_TARGET_MASQUERADE --module NETFILTER_XT_NAT \
 	--module NETFILTER_XT_TARGET_MASQUERADE --module NF_CT_NETLINK \
-	--module NF_REJECT_IPV4 --module IP_NF_TARGET_REJECT
+	--module NF_REJECT_IPV4 --module IP_NF_TARGET_REJECT \
+	--module NETFILTER_XT_MATCH_LIMIT --module NETFILTER_XT_MATCH_MULTIPORT \
+	--module NETFILTER_XT_MATCH_HL --module NETFILTER_XT_MATCH_COMMENT \
+	--module NETFILTER_XT_MATCH_STATE \
+	--module IP6_NF_MATCH_RT --module IP6_NF_MATCH_HL \
+	--module NETFILTER_XT_MATCH_HASHLIMIT --module NETFILTER_XT_MATCH_RECENT \
+	--module IP6_NF_TARGET_REJECT
 make O="$KBUILD_OUTPUT" olddefconfig
 
 echo "==> Building Image.gz + $DTB_NAME ($JOBS jobs)"
