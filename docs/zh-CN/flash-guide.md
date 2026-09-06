@@ -8,9 +8,33 @@
 
 Vince 走 **LK**，不是 ABL。设备树打在 `boot.img` 里，**没有** 空 dtbo 步骤。boot 分区上限 **16 MiB**（`16777216` 字节），更大的 `boot.img` 刷不进去。
 
+## 必须用 USB 2.0（骁龙 625）
+
+Vince 是 **MSM8953 / 骁龙 625**。主机走 **USB 3.x**（蓝色 SuperSpeed 口、USB 3  Hub、协商成 SS 的 Type-C 扩展坞）时，和这颗 LK **兼容性极差**：
+
+- 数据发完后收不到 `DATA`/`OKAY`，经常卡在几十 MiB
+- AMD USB 3.0 xHCI 上官方 `fastboot` 会卡在 `usbfs`
+- 仓库里的 `scripts/fb-usb.py` 只是给这种主机的权宜之计，**不能代替 USB 2.0 口/线**
+
+刷机和 ACM **只用 USB 2.0**：黑色 USB 2.0 口、USB 2.0 Hub，或保持 High Speed（480 Mbit/s）的线。不要插 USB 3.0/3.1/3.2 口。
+
+实测：Windows **USB 2.0** 上官方 `fastboot` 把 2.0 GiB sparse userdata 拆成 5 段约 510 MiB（`Sending sparse 'userdata' 1/5` … `5/5`），约 314 秒全部 `OKAY`。
+
 ## 主机工具
 
-这颗 LK 枚举成小米 Hub **`18d1:d00d`**。系统自带的 `fastboot` 经常绑到另一条总线上的 Google USB ID，然后没反应。用仓库里的脚本：
+这颗 LK 枚举成小米 Hub **`18d1:d00d`**。在 **USB 2.0** 上，官方 Google `fastboot`（和这颗 LK 对话用 platform-tools **r28**）就够：
+
+```bash
+fastboot devices
+fastboot getvar product            # 必须是 vince
+fastboot flash boot out/boot.img
+fastboot flash userdata out/rootfs.img   # 第一次安装；会清空 userdata
+fastboot reboot
+```
+
+`fastboot` 会按 `max-download-size`（这颗 LK 约 510 MiB）自动拆 sparse，不用手拆。
+
+Linux **USB 3.0 AMD xHCI** 主机会卡住时：把线换到 USB 2.0，或用本仓库脚本：
 
 ```bash
 python3 scripts/fb-usb.py devices
@@ -36,23 +60,23 @@ chmod 600 rootfs-overlay/etc/vince-root-password
 ./scripts/build-bootimg.sh
 ```
 
-手机进 LK 之后：
+手机进 LK 之后（**USB 2.0**）：
 
 ```bash
 # 1. Ubuntu → userdata（会擦这个分区）
-python3 scripts/fb-usb.py flash userdata out/rootfs.ext4
+fastboot flash userdata out/rootfs.img
 
 # 2. 主线内核 + HUD
-python3 scripts/fb-usb.py flash boot out/boot.img
+fastboot flash boot out/boot.img
 
-python3 scripts/fb-usb.py reboot
+fastboot reboot
 ```
 
 ## 只更新内核（保留 Ubuntu）
 
 ```bash
-python3 scripts/fb-usb.py flash boot out/boot.img
-python3 scripts/fb-usb.py reboot
+fastboot flash boot out/boot.img
+fastboot reboot
 ```
 
 除非打算清空，否则 **不要**再刷 userdata。**不要**刷 `recovery`、`dtbo`、`vbmeta`、`aboot`。
@@ -70,8 +94,8 @@ USB 串口：主机 `/dev/ttyACM0`，配件 `0525:a4a7`。SSH 走 Wi-Fi（HUD �
 需要你刷 Linux **之前**备份的 `boot.img`。本仓库示例（文件不入库）：
 
 ```bash
-python3 scripts/fb-usb.py flash boot backup/vince/boot.img
-python3 scripts/fb-usb.py reboot
+fastboot flash boot backup/vince/boot.img
+fastboot reboot
 ```
 
 ## 不要做
@@ -81,3 +105,4 @@ python3 scripts/fb-usb.py reboot
 - 把密码或 persist MAC dump 推进 git
 - 只为更新 HUD 再刷一遍 userdata
 - 让 `boot.img` 超过 16 MiB
+- 用 **USB 3.x** 刷机或 ACM（只用 USB 2.0）

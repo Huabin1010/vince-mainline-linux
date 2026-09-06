@@ -328,12 +328,16 @@ int main(void)
 		die("userdata is not a Linux rootfs");
 	}
 
+	/* Unmask serial-getty before overlay copy: previous boots left
+	 * /etc/systemd/system/serial-getty@ttyGS0.service -> /dev/null.
+	 * Copying over that symlink would write into /dev/null. */
+	unlink("/newroot/etc/systemd/system/serial-getty@ttyGS0.service");
+
 	deploy_overlay();
 	/* HUD belongs in sysinit (after local-fs), not multi-user — the
 	 * latter waits for udev-trigger and bound msm at ~142s (INTF1
 	 * underrun). Drop the stale multi-user wants link. */
 	unlink("/newroot/etc/systemd/system/multi-user.target.wants/display-unblank.service");
-	unlink("/newroot/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service");
 	unlink("/newroot/etc/systemd/system/multi-user.target.wants/docker.service");
 
 	mkpath("/newroot/proc");

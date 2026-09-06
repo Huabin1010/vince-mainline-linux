@@ -32,60 +32,54 @@ import os, struct, sys
 
 MAGIC = 0xED26FF3A
 BLK = 4096
+ZERO = b"\0" * BLK
 src, dst = sys.argv[1], sys.argv[2]
 size = os.path.getsize(src)
 total = (size + BLK - 1) // BLK
-chunks = []
-with open(src, "rb") as f:
-    data = b""
-    data_start = None
+nchunks = 0
+
+with open(src, "rb") as f, open(dst, "wb") as out:
+    out.write(b"\0" * 28)
+    buf = bytearray()
     zeros = 0
-    zero_start = None
 
-    def flush_data():
-        global data, data_start
-        if data:
-            chunks.append(("raw", data_start, data))
-            data = b""
-            data_start = None
+    def flush_raw():
+        global nchunks, buf
+        if not buf:
+            return
+        n = len(buf) // BLK
+        out.write(struct.pack("<HHII", 0xCAC1, 0, n, 12 + len(buf)))
+        out.write(buf)
+        buf.clear()
+        nchunks += 1
 
-    def flush_zero():
-        global zeros, zero_start
-        if zeros:
-            chunks.append(("fill", zero_start, zeros))
-            zeros = 0
-            zero_start = None
+    def flush_fill():
+        global nchunks, zeros
+        if not zeros:
+            return
+        out.write(struct.pack("<HHII", 0xCAC3, 0, zeros, 12))
+        zeros = 0
+        nchunks += 1
 
     for i in range(total):
         blk = f.read(BLK)
         if len(blk) < BLK:
-            blk = blk + b"\0" * (BLK - len(blk))
-        is_zero = not any(blk)
-        if is_zero:
-            flush_data()
-            if zero_start is None:
-                zero_start = i
+            blk = blk + ZERO[: BLK - len(blk)]
+        if blk == ZERO:
+            flush_raw()
             zeros += 1
         else:
-            flush_zero()
-            if data_start is None:
-                data_start = i
-            data += blk
-    flush_data()
-    flush_zero()
+            flush_fill()
+            buf.extend(blk)
+            # keep memory bounded
+            if len(buf) >= 16 * 1024 * 1024:
+                flush_raw()
+    flush_raw()
+    flush_fill()
+    out.seek(0)
+    out.write(struct.pack("<IHHHHIIII", MAGIC, 1, 0, 28, 12, BLK, total, nchunks, 0))
 
-hdr = struct.pack("<IHHHHIIII", MAGIC, 1, 0, 28, 12, BLK, total, len(chunks), 0)
-with open(dst, "wb") as out:
-    out.write(hdr)
-    for kind, start, payload in chunks:
-        if kind == "raw":
-            n = len(payload) // BLK
-            out.write(struct.pack("<HHII", 0xCAC1, 0, n, 12 + len(payload)))
-            out.write(payload)
-        else:
-            n = payload
-            out.write(struct.pack("<HHII", 0xCAC3, 0, n, 12))
-print(f"    sparse {os.path.getsize(dst)} bytes, {len(chunks)} chunks, {total} blocks")
+print(f"    sparse {os.path.getsize(dst)} bytes, {nchunks} chunks, {total} blocks")
 PY
 
 ls -lh "$IMAGE" "$SPARSE"

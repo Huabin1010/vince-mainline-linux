@@ -17,7 +17,17 @@ tmpfs  /run   tmpfs  defaults,nodev,nosuid  0  0
 EOF
 
 if [[ -d "$OVERLAY" ]]; then
-	cp -a "$OVERLAY"/. "$ROOTFS"/
+	# usr-merge: /lib -> usr/lib. Never rsync overlay/lib onto that symlink.
+	apk add -q rsync >/dev/null
+	rsync -a --exclude /lib "$OVERLAY"/ "$ROOTFS"/
+	if [[ -d "$OVERLAY/lib/firmware" ]]; then
+		mkdir -p "$ROOTFS/usr/lib/firmware"
+		rsync -a "$OVERLAY/lib/firmware/" "$ROOTFS/usr/lib/firmware/"
+	fi
+	if [[ -d "$OVERLAY/lib/modules" ]]; then
+		mkdir -p "$ROOTFS/usr/lib/modules"
+		rsync -a "$OVERLAY/lib/modules/" "$ROOTFS/usr/lib/modules/"
+	fi
 fi
 rm -f "$ROOTFS/etc/vince-root-password" "$ROOTFS/etc/vince-root-password.example"
 chmod 755 "$ROOTFS/usr/local/sbin/"* 2>/dev/null || true
@@ -67,8 +77,7 @@ if [[ -d /work/out/modules/lib/modules ]]; then
 fi
 
 # HUD/NetworkManager scan needs wpa_supplicant; gemini copy may omit it.
-export DEBIAN_FRONTEND=noninteractive
-apt-get install -y --no-install-recommends wpasupplicant iw wireless-regdb libnl-3-200 libnl-genl-3-200 libnl-route-3-200 libpcsclite1 || true
+# Package installs happen in scripts/chroot-apt.sh (qemu). Alpine has no apt.
 
 PW="${VINCE_ROOT_PASSWORD:-}"
 if [[ -z "$PW" && -f /work/rootfs-overlay/etc/vince-root-password ]]; then

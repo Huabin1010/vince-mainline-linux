@@ -104,3 +104,8 @@ void hud_gl_blank(int off)
 void hud_gl_shutdown(void)
 {
 }
+
+int hud_gl_drm_fd(void)
+{
+	return -1;
+}

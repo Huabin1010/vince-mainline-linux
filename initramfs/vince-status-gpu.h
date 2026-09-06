@@ -24,5 +24,6 @@ void hud_gl_set_idle(void (*fn)(void));
 void hud_gl_set_poll(const struct pollfd *fds, int n);
 void hud_gl_blank(int off);
 void hud_gl_shutdown(void);
+int hud_gl_drm_fd(void);
 
 #endif

@@ -9,8 +9,13 @@ SRC="${SRC:-$ROOT/../xiaomi-gemini-mainline/out/rootfs}"
 SUITE="${SUITE:-resolute}"
 MIRROR="${MIRROR:-http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports}"
 
+if [[ "${FORCE:-}" == "1" ]]; then
+	echo "==> FORCE=1: replacing $ROOTFS"
+	rm -rf "$ROOTFS"
+fi
+
 if [[ -d "$ROOTFS/usr/lib/systemd/systemd" || -d "$ROOTFS/lib/systemd/systemd" ]]; then
-	echo "Rootfs already exists at $ROOTFS"
+	echo "Rootfs already exists at $ROOTFS (FORCE=1 to rebuild)"
 	exit 0
 fi
 

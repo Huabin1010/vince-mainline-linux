@@ -53,9 +53,9 @@ Do **not** flash ginkgo `dtbo` / `vbmeta` onto vince. Do **not** flash gemini im
 # 5. Pack boot.img (must stay under 16 MiB)
 ./scripts/build-bootimg.sh
 
-# 6. Flash (device in LK fastboot, USB 18d1:d00d on the Xiaomi hub)
-python3 scripts/fb-usb.py flash boot out/boot.img
-python3 scripts/fb-usb.py reboot
+# 6. Flash (device in LK, **USB 2.0**, 18d1:d00d)
+fastboot flash boot out/boot.img
+fastboot reboot
 ```
 
 First install only — this wipes userdata:
@@ -64,7 +64,7 @@ First install only — this wipes userdata:
 ./scripts/build-rootfs.sh
 ./scripts/configure-rootfs.sh
 ./scripts/build-rootfs-image.sh
-python3 scripts/fb-usb.py flash userdata out/rootfs.ext4
+fastboot flash userdata out/rootfs.img
 ```
 
 Kernel sources (`linux/`) and build outputs (`out/`) are not in git. Large clones under `reference/` are gitignored; re-fetch with `scripts/fetch-references.sh`.
@@ -74,22 +74,22 @@ Kernel sources (`linux/`) and build outputs (`out/`) are not in git. Large clone
 **First install** (wipes userdata):
 
 ```bash
-python3 scripts/fb-usb.py getvar product    # must be vince
-python3 scripts/fb-usb.py flash userdata out/rootfs.ext4
-python3 scripts/fb-usb.py flash boot out/boot.img
-python3 scripts/fb-usb.py reboot
+fastboot getvar product    # must be vince
+fastboot flash userdata out/rootfs.img
+fastboot flash boot out/boot.img
+fastboot reboot
 ```
 
 **Kernel-only update** (keep Ubuntu):
 
 ```bash
-python3 scripts/fb-usb.py flash boot out/boot.img
-python3 scripts/fb-usb.py reboot
+fastboot flash boot out/boot.img
+fastboot reboot
 ```
 
 Do **not** flash userdata again unless you intend to wipe.
 
-Stock `fastboot` on the Google USB ID often misses this LK. Use `scripts/fb-usb.py`, which talks to Xiaomi Hub `18d1:d00d`. Enter LK: power off, then **Volume Down + Power**. A CDC ACM gadget (`0525:a4a7`) is Ubuntu, **not** LK.
+Stock `fastboot` on USB 3.x often hangs with this Snapdragon 625 LK. **Use USB 2.0.** Then stock `fastboot` (r28) talks to Xiaomi Hub `18d1:d00d` and splits sparse userdata itself. Enter LK: power off, then **Volume Down + Power**. A CDC ACM gadget (`0525:a4a7`) is Ubuntu, **not** LK.
 
 Login: USB ACM (`0525:a4a7`) or SSH over Wi-Fi. The root password is **not** in this repo. Put it in the gitignored file `rootfs-overlay/etc/vince-root-password` (see the `.example` file), or export `VINCE_ROOT_PASSWORD`.
 

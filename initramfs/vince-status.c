@@ -142,6 +142,7 @@ static size_t job_n;
 static float cpu_t, gpu_t, ram_t, cpu_s, gpu_s, ram_s;
 static float cpu_core_t[MAX_CPU], cpu_core_s[MAX_CPU];
 static int ncpu, gpu_ok, gpu_mhz, cpu_temp_c = -1, gpu_temp_c = -1;
+static int gl_draw_us, gl_frame_us;
 static int batt_ok, batt_pct = -1, batt_mw = -1, batt_charging;
 static int batt_mv, batt_ma;
 static unsigned long ram_total_kb, ram_used_kb;
@@ -294,11 +295,17 @@ static void perf_add(int loop_us, int cpu_us, int draw_us, int wait_us,
 		last_h_i++;
 	}
 	if (loop_us > 33000) {
-		snprintf(line, sizeof(line),
-			 "hitch %d us cpu=%d draw=%d wait=%d after=%d nv=%d flush=%d wto=%d met=%d s=%d %s",
-			 loop_us, cpu_us, draw_us, wait_us, after_us, nv, nf, wto, met,
-			 (int)(sheet_t * 100.0f), perf_slow);
-		logmsg(line);
+		static uint64_t t_hitch_log;
+		uint64_t n = nsec_now();
+
+		if (n - t_hitch_log > 2000000000ull) {
+			t_hitch_log = n;
+			snprintf(line, sizeof(line),
+				 "hitch %d us cpu=%d draw=%d wait=%d after=%d nv=%d flush=%d wto=%d met=%d s=%d %s",
+				 loop_us, cpu_us, draw_us, wait_us, after_us, nv, nf,
+				 wto, met, (int)(sheet_t * 100.0f), perf_slow);
+			logmsg(line);
+		}
 	}
 }
 
@@ -1012,20 +1019,107 @@ static int try_gpu_path(const char *path, float *pct)
 	return 1;
 }
 
-static void ensure_gpu_open(void)
+static int sysfs_is_active(const char *path)
 {
-	if (drm_fd >= 0)
-		return;
-	/* Occupancy only. Never grab card0 — the GLES path needs DRM master. */
-	drm_fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+	char b[32];
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	ssize_t n;
+
+	if (fd < 0)
+		return 0;
+	n = read(fd, b, sizeof(b) - 1);
+	close(fd);
+	if (n <= 0)
+		return 0;
+	b[n] = 0;
+	return b[0] == 'a';
 }
 
-static int path_looks_gpu(const char *s)
+static int gpu_powered(void)
 {
-	if (!s || strstr(s, "gpu_mem") || strstr(s, "zap"))
+	static const char *st[] = {
+		"/sys/devices/platform/soc@0/5900000.gpu/power/runtime_status",
+		"/sys/devices/platform/soc/5900000.gpu/power/runtime_status",
+		"/sys/bus/platform/devices/5900000.gpu/power/runtime_status",
+		NULL
+	};
+	int i;
+
+	for (i = 0; st[i]; i++) {
+		if (sysfs_is_active(st[i]))
+			return 1;
+	}
+	return 0;
+}
+
+static int sample_gpu_fdinfo(int fd, uint64_t *eng_out)
+{
+	char path[72], buf[2048], *p;
+	int f;
+	ssize_t n;
+
+	if (fd < 0)
 		return 0;
-	return strstr(s, "b00000.gpu") || strstr(s, "kgsl") || strstr(s, "adreno-3d") ||
-	       (strstr(s, ".gpu") && !strstr(s, "90f") && !strstr(s, "923"));
+	snprintf(path, sizeof(path), "/proc/self/fdinfo/%d", fd);
+	f = open(path, O_RDONLY | O_CLOEXEC);
+	if (f < 0)
+		return 0;
+	n = read(f, buf, sizeof(buf) - 1);
+	close(f);
+	if (n <= 0)
+		return 0;
+	buf[n] = 0;
+	p = strstr(buf, "drm-engine-gpu:");
+	if (!p)
+		return 0;
+	*eng_out = strtoull(p + strlen("drm-engine-gpu:"), NULL, 10);
+	return 1;
+}
+
+/* Mesa kmsro keeps KMS on card0 and submits 3D on a separate render fd.
+ * Occupancy lives on that fd's drm-engine-gpu, not kms_fd. */
+static int sample_gpu_fdinfo_all(float *pct)
+{
+	DIR *dir;
+	struct dirent *ent;
+	uint64_t total = 0, now, dt, de;
+	int any = 0;
+	static uint64_t last_eng, last_ns;
+	static int have;
+
+	dir = opendir("/proc/self/fd");
+	if (!dir)
+		return 0;
+	while ((ent = readdir(dir))) {
+		uint64_t eng = 0;
+		int fd;
+
+		if (ent->d_name[0] < '0' || ent->d_name[0] > '9')
+			continue;
+		fd = atoi(ent->d_name);
+		if (!sample_gpu_fdinfo(fd, &eng))
+			continue;
+		total += eng;
+		any = 1;
+	}
+	closedir(dir);
+	if (!any || total == 0)
+		return 0;
+	now = nsec_now();
+	if (!have) {
+		last_eng = total;
+		last_ns = now;
+		have = 1;
+		return 0;
+	}
+	dt = now - last_ns;
+	de = (total >= last_eng) ? (total - last_eng) : 0;
+	last_eng = total;
+	last_ns = now;
+	if (dt < 20000000ull)
+		return 0;
+	*pct = clampf(100.0f * (float)de / (float)dt, 0, 100);
+	return 1;
 }
 
 static void take_gpu_freq(long freq)
@@ -1070,18 +1164,17 @@ static void discover_gpu_paths(float *pct, int *found)
 {
 	static const char *busy_try[] = {
 		"/sys/class/drm/card0/device/gpu_busy_percent",
+		"/sys/devices/platform/soc@0/5900000.gpu/gpu_busy_percent",
 		"/sys/bus/platform/devices/5900000.gpu/gpu_busy_percent",
-		"/sys/bus/platform/devices/b00000.gpu/gpu_busy_percent",
-		"/sys/kernel/debug/dri/0/devfreq/busy_percent",
-		"/sys/kernel/debug/dri/128/devfreq/busy_percent",
-		"/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
-		"/sys/class/kgsl/kgsl-3d0/gpu_busy",
+		"/sys/class/devfreq/5900000.gpu/gpu_load",
 		NULL
 	};
-	DIR *d;
-	struct dirent *ent;
-	char path[320], link[256];
-	ssize_t n;
+	static const char *freq_try[] = {
+		"/sys/class/devfreq/5900000.gpu/cur_freq",
+		"/sys/devices/platform/soc@0/5900000.gpu/devfreq/5900000.gpu/cur_freq",
+		"/sys/bus/platform/devices/5900000.gpu/devfreq/5900000.gpu/cur_freq",
+		NULL
+	};
 	int i;
 
 	for (i = 0; busy_try[i]; i++) {
@@ -1090,98 +1183,13 @@ static void discover_gpu_paths(float *pct, int *found)
 			break;
 		}
 	}
-	if (!*found) {
-		DIR *pd = opendir("/sys/bus/platform/devices");
-		if (pd) {
-			while ((ent = readdir(pd))) {
-				if (!path_looks_gpu(ent->d_name))
-					continue;
-				snprintf(path, sizeof(path),
-					 "/sys/bus/platform/devices/%s/gpu_busy_percent",
-					 ent->d_name);
-				if (try_gpu_path(path, pct)) {
-					gpu_set_busy(path, *pct, found);
-					break;
-				}
-			}
-			closedir(pd);
+	for (i = 0; freq_try[i]; i++) {
+		long freq = read_long(freq_try[i]);
+
+		if (freq > 0) {
+			gpu_set_freq(freq_try[i], freq);
+			break;
 		}
-	}
-
-	d = opendir("/sys/class/devfreq");
-	if (d) {
-		while ((ent = readdir(d))) {
-			long freq, load;
-			int is_gpu;
-
-			if (ent->d_name[0] == '.')
-				continue;
-			is_gpu = path_looks_gpu(ent->d_name);
-			if (!is_gpu) {
-				snprintf(path, sizeof(path), "/sys/class/devfreq/%s/device",
-					 ent->d_name);
-				n = readlink(path, link, sizeof(link) - 1);
-				if (n > 0) {
-					link[n] = 0;
-					is_gpu = path_looks_gpu(link);
-				}
-			}
-			if (!is_gpu)
-				continue;
-			snprintf(path, sizeof(path), "/sys/class/devfreq/%s/cur_freq",
-				 ent->d_name);
-			freq = read_long(path);
-			gpu_set_freq(path, freq);
-			snprintf(path, sizeof(path), "/sys/class/devfreq/%s/gpu_load",
-				 ent->d_name);
-			load = read_long(path);
-			if (load < 0) {
-				snprintf(path, sizeof(path), "/sys/class/devfreq/%s/load",
-					 ent->d_name);
-				load = read_long(path);
-			}
-			if (load >= 0) {
-				*pct = clampf((float)load, 0, 100);
-				gpu_set_busy(path, *pct, found);
-			}
-		}
-		closedir(d);
-	}
-
-	d = opendir("/sys/bus/platform/devices");
-	if (d) {
-		while ((ent = readdir(d))) {
-			DIR *gd;
-			struct dirent *ge;
-
-			if (!path_looks_gpu(ent->d_name))
-				continue;
-			snprintf(path, sizeof(path),
-				 "/sys/bus/platform/devices/%s/devfreq", ent->d_name);
-			gd = opendir(path);
-			if (!gd)
-				continue;
-			while ((ge = readdir(gd))) {
-				char gpath[320];
-				long freq, load;
-
-				if (ge->d_name[0] == '.')
-					continue;
-				snprintf(gpath, sizeof(gpath), "%s/%s/cur_freq", path,
-					 ge->d_name);
-				freq = read_long(gpath);
-				gpu_set_freq(gpath, freq);
-				snprintf(gpath, sizeof(gpath), "%s/%s/gpu_load", path,
-					 ge->d_name);
-				load = read_long(gpath);
-				if (load >= 0) {
-					*pct = clampf((float)load, 0, 100);
-					gpu_set_busy(gpath, *pct, found);
-				}
-			}
-			closedir(gd);
-		}
-		closedir(d);
 	}
 	gpu_paths_done = 1;
 }
@@ -1191,20 +1199,17 @@ static void sample_gpu(void)
 	float pct = 0;
 	int found = 0;
 
-	ensure_gpu_open();
 	gpu_mhz = 0;
-	if (!gpu_paths_done)
-		discover_gpu_paths(&pct, &found);
-	if (gpu_busy_path[0] && try_gpu_path(gpu_busy_path, &pct))
-		found = 1;
-	if (gpu_freq_path[0]) {
-		long freq = read_long(gpu_freq_path);
+	gpu_ok = use_gl || !access("/dev/dri/card0", F_OK) ||
+		 !access("/dev/dri/renderD128", F_OK);
 
-		if (freq > 0)
-			take_gpu_freq(freq);
+	if (sample_gpu_fdinfo_all(&pct) && pct >= 1.0f)
+		found = 1;
+	if (!found && use_gl && gl_frame_us > 0) {
+		pct = clampf(100.0f * (float)gl_draw_us / (float)gl_frame_us, 0, 100);
+		found = 1;
 	}
-	gpu_ok = (drm_fd >= 0) || !access("/dev/dri/card0", F_OK) || found ||
-		 gpu_mhz > 0;
+
 	gpu_t = found ? pct : 0;
 }
 
@@ -1310,6 +1315,16 @@ static void abort_job(void)
 	close_job();
 }
 
+/* HUD starts at sysinit; NetworkManager is much later (dbus + WCNSS). */
+static int nm_ready(void)
+{
+	if (access("/run/dbus/system_bus_socket", F_OK))
+		return 0;
+	if (!access("/run/NetworkManager/NetworkManager.pid", F_OK))
+		return 1;
+	return !access("/run/NetworkManager/private", F_OK);
+}
+
 static int start_nmcli(int kind, char *const argv[])
 {
 	int p[2];
@@ -1319,6 +1334,11 @@ static int start_nmcli(int kind, char *const argv[])
 	if (access("/usr/bin/nmcli", X_OK)) {
 		snprintf(status_line, sizeof(status_line), "%s",
 			 T("未找到 nmcli", "nmcli not found"));
+		return -1;
+	}
+	if (!nm_ready()) {
+		snprintf(status_line, sizeof(status_line), "%s",
+			 T("网络服务启动中…", "Starting network service…"));
 		return -1;
 	}
 	if (pipe(p))
@@ -1878,8 +1898,8 @@ static void set_screen(int on)
 		dragging_bl = 0;
 		contact_armed = 0;
 		cpu_idle_blank(0);
-		ensure_gpu_open();
-		gpu_runtime_pin(1);
+		if (use_gl)
+			gpu_runtime_pin(1);
 		if (use_gl)
 			hud_gl_blank(0);
 		if (!use_gl) {
@@ -1902,7 +1922,8 @@ static void set_screen(int on)
 	if (dragging_bl)
 		bl_pct = bl_keep;
 	reset_touch();
-	gpu_runtime_pin(0);
+	if (use_gl)
+		gpu_runtime_pin(0);
 	cpu_idle_blank(1);
 	if (drm_fd >= 0) {
 		close(drm_fd);
@@ -2427,7 +2448,13 @@ static void parse_info(char *buf)
 		char *nl = strchr(buf, '\n');
 		if (nl)
 			*nl = 0;
-		snprintf(status_line, sizeof(status_line), "%s", buf);
+		if (strstr(buf, "not running") || strstr(buf, "没有运行") ||
+		    strstr(buf, "Could not create NMClient") ||
+		    strstr(buf, "Could not connect"))
+			snprintf(status_line, sizeof(status_line), "%s",
+				 T("网络服务启动中…", "Starting network service…"));
+		else
+			snprintf(status_line, sizeof(status_line), "%s", buf);
 		return;
 	}
 	line = strtok_r(buf, "\n", &save);
@@ -3488,8 +3515,13 @@ static void tap(int x, int y)
 		if (wifi_is_assoc() && !wifi.connected)
 			return;
 		sheet_tgt = SHEET_LIST;
-		if (nap == 0)
-			wifi_scan();
+		if (nap == 0) {
+			if (nm_ready())
+				wifi_scan();
+			else
+				snprintf(status_line, sizeof(status_line), "%s",
+					 T("网络服务启动中…", "Starting network service…"));
+		}
 		return;
 	}
 }
@@ -4764,8 +4796,8 @@ static int open_fb(void)
 		if (hud_gl_finish() == 0) {
 			use_gl = 1;
 			pitch = W * 4;
+			gpu_runtime_pin(1);
 			logmsg("hud gles scanout");
-			ensure_gpu_open();
 			return 0;
 		}
 		logmsg("hud gles finish failed, fb0");
@@ -4777,7 +4809,6 @@ static int open_fb(void)
 
 	if (open_fbdev())
 		return -1;
-	ensure_gpu_open();
 	return 0;
 }
 
@@ -4806,7 +4837,6 @@ int main(void)
 	sample_signal();
 	sample_net();
 	sample_uptime();
-	wifi_radio();
 	logmsg("hud running");
 	note_user();
 	t_unblank = nsec_now();
@@ -4960,12 +4990,27 @@ int main(void)
 			}
 		}
 		kick_pending();
+		{
+			static int nm_was;
+
+			if (nm_ready()) {
+				if (!nm_was) {
+					nm_was = 1;
+					wifi_radio();
+					if (sheet_tgt == SHEET_LIST && nap == 0)
+						want_scan = 1;
+					dirty();
+				}
+			} else {
+				nm_was = 0;
+			}
+		}
 		if (job_pid < 0 && !connecting) {
 			if (sheet_tgt == SHEET_LIST && now - t_scan > 8000000000ull) {
 				wifi_scan();
 				t_scan = now;
 				did_met = 2;
-			} else if (now - t_wifi > 1000000000ull) {
+			} else if (now - t_wifi > 5000000000ull) {
 				wifi_info();
 				t_wifi = now;
 				did_met = 3;
@@ -4986,6 +5031,10 @@ int main(void)
 			pnf = nf;
 			pwto = wto;
 			pmet = did_met;
+			if (use_gl) {
+				gl_draw_us = pdraw;
+				gl_frame_us = interval_us;
+			}
 			perf_dump(now);
 		}
 		wait_deadline(now + budget);

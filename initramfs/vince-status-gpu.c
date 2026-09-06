@@ -14,8 +14,10 @@
 #include <GLES2/gl2.h>
 #include <drm_fourcc.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <gbm.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,6 +154,17 @@ static void gl_log(const char *msg)
 		(void)!write(k, line, strlen(line));
 		close(k);
 	}
+}
+
+static void gl_logf(const char *fmt, ...)
+{
+	char msg[240];
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, ap);
+	va_end(ap);
+	gl_log(msg);
 }
 
 static void bo_destroy_fb(struct gbm_bo *bo, void *data)
@@ -307,33 +320,47 @@ static GLuint compile_shader(GLenum type, const char *src)
 static int init_drm(int *w, int *h)
 {
 	drmModeRes *res;
-	drmModeConnector *conn = NULL;
+	drmModeConnector *conn = NULL, *best = NULL;
 	drmModeEncoder *enc = NULL;
 	int i, j;
 
 	kms_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
 	if (kms_fd < 0) {
-		gl_log("open card0 failed");
+		gl_logf("open card0 failed errno=%d", errno);
 		return -1;
 	}
 	drmSetClientCap(kms_fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1);
+	if (drmSetMaster(kms_fd) != 0)
+		gl_logf("drmSetMaster errno=%d (fbdev may own CRTC)", errno);
 
 	res = drmModeGetResources(kms_fd);
 	if (!res) {
 		gl_log("drmModeGetResources failed");
 		return -1;
 	}
+	/* MDP5 + fbdev often reports UNKNOWN while the panel is already on. */
 	for (i = 0; i < res->count_connectors; i++) {
 		conn = drmModeGetConnector(kms_fd, res->connectors[i]);
-		if (conn && conn->connection == DRM_MODE_CONNECTED &&
-		    conn->count_modes > 0)
+		if (!conn || conn->count_modes < 1) {
+			if (conn)
+				drmModeFreeConnector(conn);
+			continue;
+		}
+		if (conn->connection == DRM_MODE_CONNECTED) {
+			if (best)
+				drmModeFreeConnector(best);
+			best = conn;
 			break;
-		drmModeFreeConnector(conn);
-		conn = NULL;
+		}
+		if (!best)
+			best = conn;
+		else
+			drmModeFreeConnector(conn);
 	}
+	conn = best;
 	if (!conn) {
 		drmModeFreeResources(res);
-		gl_log("no connected DRM connector");
+		gl_log("no DRM connector with modes");
 		return -1;
 	}
 
@@ -341,7 +368,7 @@ static int init_drm(int *w, int *h)
 	mode = conn->modes[0];
 	for (i = 0; i < conn->count_modes; i++) {
 		if (conn->modes[i].hdisplay == 1080 &&
-		    conn->modes[i].vdisplay == 2340) {
+		    conn->modes[i].vdisplay == 2160) {
 			mode = conn->modes[i];
 			break;
 		}
@@ -386,9 +413,28 @@ static int init_drm(int *w, int *h)
 	}
 	*w = mode.hdisplay;
 	*h = mode.vdisplay;
+	gl_logf("kms conn=%u crtc=%u %dx%d", conn_id, crtc_id, *w, *h);
 	drmModeFreeConnector(conn);
 	drmModeFreeResources(res);
 	return 0;
+}
+
+static struct gbm_surface *make_gsurf(uint32_t format)
+{
+	struct gbm_surface *s;
+	uint64_t mods[1] = { DRM_FORMAT_MOD_LINEAR };
+
+	/* MDP5 cannot scan out Adreno tiled/UBWC buffers. Force linear. */
+	s = gbm_surface_create_with_modifiers(gbm, gl_w, gl_h, format, mods, 1);
+	if (s)
+		return s;
+	s = gbm_surface_create(gbm, gl_w, gl_h, format,
+			       GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING |
+				       GBM_BO_USE_LINEAR);
+	if (s)
+		return s;
+	return gbm_surface_create(gbm, gl_w, gl_h, format,
+				  GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
 }
 
 int hud_gl_init(int *w, int *h)
@@ -409,10 +455,13 @@ int hud_gl_init(int *w, int *h)
 		gl_log("gbm_create_device failed");
 		return -1;
 	}
-	gsurf = gbm_surface_create(gbm, gl_w, gl_h, format,
-				   GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+	gsurf = make_gsurf(format);
 	if (!gsurf) {
-		gl_log("gbm_surface_create failed");
+		format = GBM_FORMAT_ARGB8888;
+		gsurf = make_gsurf(format);
+	}
+	if (!gsurf) {
+		gl_log("gbm_surface_create failed (linear+xrgb/argb)");
 		return -1;
 	}
 
@@ -420,7 +469,7 @@ int hud_gl_init(int *w, int *h)
 	if (egl_dpy == EGL_NO_DISPLAY)
 		egl_dpy = eglGetDisplay((EGLNativeDisplayType)gbm);
 	if (egl_dpy == EGL_NO_DISPLAY || !eglInitialize(egl_dpy, &major, &minor)) {
-		gl_log("eglInitialize failed");
+		gl_logf("eglInitialize failed egl=0x%x", (unsigned)eglGetError());
 		return -1;
 	}
 	if (!eglBindAPI(EGL_OPENGL_ES_API)) {
@@ -450,7 +499,7 @@ int hud_gl_init(int *w, int *h)
 					  (EGLNativeWindowType)gsurf, NULL);
 	if (egl_ctx == EGL_NO_CONTEXT || egl_surf == EGL_NO_SURFACE ||
 	    !eglMakeCurrent(egl_dpy, egl_surf, egl_surf, egl_ctx)) {
-		gl_log("eglMakeCurrent failed");
+		gl_logf("eglMakeCurrent failed egl=0x%x", (unsigned)eglGetError());
 		return -1;
 	}
 	/* DRM page flip is the vsync. Swap-interval 1 plus wait_flip
@@ -896,6 +945,11 @@ void hud_gl_blank(int off)
 		crtc_set = 0;
 	}
 	gl_log("display runtime on");
+}
+
+int hud_gl_drm_fd(void)
+{
+	return kms_fd;
 }
 
 void hud_gl_shutdown(void)

@@ -8,7 +8,7 @@ English is the default. Chinese originals live in [`zh-CN/`](zh-CN/README.md). E
 
 | Doc | What it is |
 |-----|------------|
-| [flash-guide.md](flash-guide.md) | Flash `boot.img` / userdata (Xiaomi Hub `18d1:d00d`) |
+| [flash-guide.md](flash-guide.md) | Flash `boot.img` / userdata. **USB 2.0 only** (Snapdragon 625 LK) |
 | [linux-7.0-bringup.md](linux-7.0-bringup.md) | First Linux 7.0 ram-boot (ACM serial) |
 | [bringup-plan-linux-7.0.md](bringup-plan-linux-7.0.md) | Staged plan |
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build gzip cpio initramfs: static /init + rootfs-overlay + vince-status HUD.
+# Build xz cpio initramfs: static /init + rootfs-overlay + vince-status HUD.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,7 +27,7 @@ if [[ -d "$ROOT/rootfs-overlay" ]]; then
 	mkdir -p "$STAGING/overlay/etc/systemd/system/"{sysinit.target.wants,multi-user.target.wants,getty.target.wants}
 	mkdir -p "$STAGING/overlay/usr/local/sbin"
 
-	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh vince-docker-prep.sh vince-wlan-start.sh; do
+	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh vince-docker-prep.sh vince-wlan-start.sh vince-gpu-libs.sh; do
 		if [[ -f "$STAGING/overlay/usr/local/sbin/$f" ]]; then
 			chmod 755 "$STAGING/overlay/usr/local/sbin/$f"
 		fi
@@ -39,28 +39,59 @@ if [[ -d "$ROOT/rootfs-overlay" ]]; then
 		"$ROOT/initramfs/reboot-bootloader.c"
 	chmod 755 "$STAGING/overlay/usr/local/sbin/reboot-bootloader"
 
-	echo "==> Compiling static aarch64 vince-status HUD (CPU fb0; no GLES on Vince yet)"
-	"$CC" -static -O2 -Wall -Wextra -o \
+	echo "==> Compiling static aarch64 vince-status HUD (CPU fb0 fallback)"
+	"$CC" -static -Os -s -Wall -Wextra -o \
 		"$STAGING/overlay/usr/local/sbin/vince-status" \
 		"$ROOT/initramfs/vince-status.c" \
 		"$ROOT/initramfs/vince-status-gpu-stub.c" -lpthread -lm
 	chmod 755 "$STAGING/overlay/usr/local/sbin/vince-status"
 	file "$STAGING/overlay/usr/local/sbin/vince-status"
 
+	GLES_SYS=""
+	for d in "$ROOT/out/sysroot-aarch64" \
+		"$HOME/Projects/xiaomi-gemini-mainline/out/sysroot-aarch64"; do
+		if [[ -f "$d/usr/include/gbm.h" && -f "$d/usr/lib/aarch64-linux-gnu/libGLESv2.so" ]]; then
+			GLES_SYS="$d"
+			break
+		fi
+	done
+	GLES_INC="$ROOT/out/gles-include"
+	if [[ -n "$GLES_SYS" && -d /usr/include/EGL && -d /usr/include/GLES2 ]]; then
+		mkdir -p "$GLES_INC"
+		ln -sfn /usr/include/EGL "$GLES_INC/EGL"
+		ln -sfn /usr/include/GLES2 "$GLES_INC/GLES2"
+		ln -sfn /usr/include/KHR "$GLES_INC/KHR"
+		echo "==> HUD GBM/GLES2 via $GLES_SYS"
+		"$CC" -Os -s -Wall -Wextra \
+			-I"$GLES_INC" -I"$GLES_SYS/usr/include" \
+			-I"$GLES_SYS/usr/include/libdrm" \
+			-L"$GLES_SYS/usr/lib/aarch64-linux-gnu" \
+			-Wl,-rpath-link,"$GLES_SYS/usr/lib/aarch64-linux-gnu" \
+			-o "$STAGING/overlay/usr/local/sbin/vince-status-gl" \
+			"$ROOT/initramfs/vince-status.c" \
+			"$ROOT/initramfs/vince-status-gpu.c" \
+			-lGLESv2 -lEGL -lgbm -ldrm -lpthread -lm
+		chmod 755 "$STAGING/overlay/usr/local/sbin/vince-status-gl"
+		file "$STAGING/overlay/usr/local/sbin/vince-status-gl"
+	else
+		echo "==> HUD GLES skipped (no aarch64 GBM/GLES sysroot)"
+	fi
+
 	# g_serial owns the UDC. Do not start configfs RNDIS.
-	# Mask serial-getty@ttyGS0: Requires=dev-ttyGS0.device timed out
-	# (90s) after skipping udev device coldplug and dropped the boot
-	# into emergency.target. Kernel console + initramfs kmsg copier
-	# already use ttyGS0.
+	# serial-getty@ttyGS0 is a full overlay unit (no BindsTo udev).
+	# Do not mask it and do not delete the override — a mask left on
+	# userdata is what killed ACM login.
 	ln -sfn /dev/null "$STAGING/overlay/etc/systemd/system/usb-gadget-rndis.service"
-	ln -sfn /dev/null "$STAGING/overlay/etc/systemd/system/serial-getty@ttyGS0.service"
-	rm -f "$STAGING/overlay/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+	ln -sfn /etc/systemd/system/serial-getty@ttyGS0.service \
+		"$STAGING/overlay/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
 	ln -sfn /lib/systemd/system/ssh.service \
 		"$STAGING/overlay/etc/systemd/system/multi-user.target.wants/ssh.service" 2>/dev/null || true
 	ln -sfn ../display-unblank.service \
 		"$STAGING/overlay/etc/systemd/system/sysinit.target.wants/display-unblank.service"
 	ln -sfn ../vince-wlan-start.service \
 		"$STAGING/overlay/etc/systemd/system/sysinit.target.wants/vince-wlan-start.service"
+	ln -sfn ../vince-gpu-libs.service \
+		"$STAGING/overlay/etc/systemd/system/multi-user.target.wants/vince-gpu-libs.service"
 	# Socket-activate docker; do not block multi-user on dockerd.
 	rm -f "$STAGING/overlay/etc/systemd/system/multi-user.target.wants/docker.service"
 	# Own the panel with the HUD. Never start GNOME / GDM / tty1 getty.
@@ -101,6 +132,20 @@ if [[ -d "$MODDIR" ]]; then
 		install -D -m 644 "$PANEL_KO" \
 			"$STAGING/overlay/lib/modules/$KVER/kernel/drivers/gpu/drm/panel/msm8953-generated/panel-xiaomi-td4310-ebbg-fhdplus-e7.ko"
 	fi
+	# msm.ko needs these; insmod without them = Unknown symbol drm_sched_*
+	# and the panel stays on the LK splash.
+	for rel in \
+		kernel/drivers/gpu/drm/scheduler/gpu-sched.ko \
+		kernel/drivers/gpu/drm/drm_exec.ko \
+		kernel/drivers/gpu/drm/drm_gpuvm.ko \
+		kernel/drivers/soc/qcom/mdt_loader.ko \
+		kernel/drivers/soc/qcom/ubwc_config.ko
+	do
+		src="$MODDIR/$KVER/$rel"
+		[[ -f "$src" ]] || continue
+		echo "==> Adding $(basename "$src") (msm dep)"
+		install -D -m 644 "$src" "$STAGING/overlay/lib/modules/$KVER/$rel"
+	done
 	RMI_DIR="$MODDIR/$KVER/kernel/drivers/input/rmi4"
 	if [[ -f "$RMI_DIR/rmi_core.ko" ]]; then
 		echo "==> Adding Synaptics RMI4 touch modules to overlay"
@@ -145,6 +190,6 @@ fi
 (
 	cd "$STAGING"
 	find . -print0 | cpio --null -o --format=newc
-) | gzip -9 >"$IMAGE"
+) | xz -9 -T0 --check=crc32 >"$IMAGE"
 
 ls -lh "$IMAGE"

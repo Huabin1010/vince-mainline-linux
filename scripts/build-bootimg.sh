@@ -78,7 +78,13 @@ assert hdr_pagesize == pagesize, hdr_pagesize
 print(f"    header OK  kernel@0x{kaddr:08x} ramdisk@0x{raddr:08x} tags@0x{tags:08x} pagesize={hdr_pagesize} k={ksize} r={rsize}")
 PY
 
+# AMD xHCI never sends a ZLP. Keep the image off a 512-byte boundary so
+# fb-usb.py's last URB is a short packet and LK ends the download.
 boot_bytes=$(stat -c%s "$BOOTIMG")
+if (( boot_bytes % 512 == 0 )); then
+	printf '\0' >> "$BOOTIMG"
+	boot_bytes=$(stat -c%s "$BOOTIMG")
+fi
 if (( boot_bytes > 16777216 )); then
 	echo "error: $BOOTIMG is $boot_bytes bytes; Vince boot partition is 16MiB" >&2
 	exit 1

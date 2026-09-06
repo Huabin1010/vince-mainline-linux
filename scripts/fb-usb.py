@@ -163,6 +163,11 @@ class Fastboot:
 		return r[4:]
 
 	def send(self, data: bytes) -> None:
+		# AMD xHCI never completes a ZLP. A download whose length is a
+		# multiple of 512 never ends (short packet required). Pad one
+		# byte so the last URB is short; LK writes it past the image.
+		if len(data) % 512 == 0:
+			data = data + b"\x00"
 		n = len(data)
 		if n < 1:
 			raise SystemExit("empty payload")
@@ -170,27 +175,40 @@ class Fastboot:
 		if not r.startswith("DATA"):
 			raise SystemExit(f"expected DATA, got {r}")
 		# Full 512-byte packets concatenate into one gadget usb_read.
-		# A short packet (<512) ENDS the transfer. Only the last piece
-		# may be short, and only if n is not a multiple of 512.
-		mps = 512
+		# A short packet (<512) ENDS the transfer. Only the last URB
+		# may be short (the payload is already padded if n % 512 == 0).
+		# Large URBs are required for 2 GiB userdata; 512-byte URBs
+		# take tens of minutes. AMD xHCI only hangs on a *final* ZLP.
+		mps = 64 * 1024
 		off = 0
 		while off < n:
 			piece = data[off : off + mps]
-			self.usb.bulk(EP_OUT, piece, 5000)
+			self.usb.bulk(EP_OUT, piece, 15000)
 			off += len(piece)
 			if off % (1024 * 1024) < len(piece) or off == n:
 				print(f"\r  {off}/{n}", end="", flush=True)
 		print()
-		ok = self.usb.bulk(EP_IN, bytes(64), 60000)
-		tag = ok[:4].decode("ascii", "replace")
-		if tag != "OKAY":
-			raise SystemExit(f"download {ok!r}")
+		last = None
+		for _ in range(10):
+			try:
+				ok = self.usb.bulk(EP_IN, bytes(64), 15000)
+			except OSError as e:
+				last = e
+				time.sleep(0.05)
+				continue
+			tag = ok[:4].decode("ascii", "replace")
+			if tag == "INFO":
+				continue
+			if tag != "OKAY":
+				raise SystemExit(f"download {ok!r}")
+			return
+		raise SystemExit(f"download ack failed ({last})")
 
 	def flash_blob(self, part: str, data: bytes) -> None:
 		print(f"Sending '{part}' ({len(data) / 1024:.1f} KB)")
 		self.send(data)
 		print(f"Writing '{part}'")
-		r = self.cmd("flash:" + part, timeout=600000)
+		r = self.cmd("flash:" + part, timeout=1200000)
 		if not r.startswith("OKAY"):
 			raise SystemExit(r)
 		print("OKAY")
@@ -198,18 +216,27 @@ class Fastboot:
 	def flash(self, part: str, data: bytes) -> None:
 		if len(data) < 1:
 			raise SystemExit("empty payload")
-		# Do not getvar max-download-size on Vince LK (desyncs the pipe).
-		limit = 0x4000000  # 64MiB pieces; Vince LK failed a 228MiB sparse write
-		if is_sparse(data) and len(data) > limit:
-			for i, piece in enumerate(split_sparse(data, limit), 1):
-				print(f"==> sparse piece {i} ({len(piece) / 1024 / 1024:.1f} MiB)")
+		# Same job as Google fastboot: never send more than the device
+		# can take in one download:. Vince LK reports 0x1fe00000 (~510 MiB)
+		# via getvar, but asking for that variable has desynced this
+		# gadget before — use the known cap. Pieces stay at 16 MiB:
+		# 16–21 MiB downloads ACK; ~32 MiB completed OUT then hung
+		# waiting for DATA-OKAY on this AMD xHCI.
+		usb_piece = 16 * 1024 * 1024
+		if not is_sparse(data) and len(data) > usb_piece:
+			print(f"==> raw {len(data) / 1024 / 1024:.1f} MiB -> Android sparse")
+			data = sparse_from_raw(data)
+			print(f"    sparse {len(data) / 1024 / 1024:.1f} MiB")
+		if is_sparse(data) and len(data) > usb_piece:
+			pieces = split_sparse(data, usb_piece)
+			print(
+				f"==> auto-split {len(data) / 1024 / 1024:.1f} MiB into "
+				f"{len(pieces)} downloads (LK cap 510 MiB, USB piece 16 MiB)"
+			)
+			for i, piece in enumerate(pieces, 1):
+				print(f"==> {i}/{len(pieces)} ({len(piece) / 1024 / 1024:.1f} MiB)")
 				self.flash_blob(part, piece)
 			return
-		if len(data) > limit:
-			raise SystemExit(
-				f"{path} is {len(data)} bytes > max-download-size {limit} "
-				"(and is not a valid sparse image)"
-			)
 		self.flash_blob(part, data)
 
 	def _max_download(self) -> int:
@@ -229,6 +256,54 @@ class Fastboot:
 	def reboot(self) -> None:
 		self.cmd("reboot")
 		print("rebooting")
+
+
+def sparse_from_raw(data: bytes) -> bytes:
+	"""Android sparse v1.0, skip zero 4k blocks (same as build-rootfs-image.sh)."""
+	blk = 4096
+	zero = b"\0" * blk
+	total = (len(data) + blk - 1) // blk
+	out = bytearray(28)
+	buf = bytearray()
+	zeros = 0
+	nchunks = 0
+
+	def flush_raw() -> None:
+		nonlocal nchunks, buf
+		if not buf:
+			return
+		n = len(buf) // blk
+		out.extend(struct.pack("<HHII", CHUNK_RAW, 0, n, 12 + len(buf)))
+		out.extend(buf)
+		buf.clear()
+		nchunks += 1
+
+	def flush_fill() -> None:
+		nonlocal nchunks, zeros
+		if not zeros:
+			return
+		out.extend(struct.pack("<HHII", CHUNK_DONT_CARE, 0, zeros, 12))
+		zeros = 0
+		nchunks += 1
+
+	for i in range(total):
+		off = i * blk
+		chunk = data[off : off + blk]
+		if len(chunk) < blk:
+			chunk = chunk + zero[: blk - len(chunk)]
+		if chunk == zero:
+			flush_raw()
+			zeros += 1
+		else:
+			flush_fill()
+			buf.extend(chunk)
+			if len(buf) >= 16 * 1024 * 1024:
+				flush_raw()
+	flush_raw()
+	flush_fill()
+	hdr = struct.pack("<IHHHHIIII", SPARSE_MAGIC, 1, 0, 28, 12, blk, total, nchunks, 0)
+	out[0:28] = hdr
+	return bytes(out)
 
 
 def is_sparse(data: bytes) -> bool:
@@ -268,8 +343,28 @@ def pack_sparse(blk_sz: int, total_blks: int, chunks: list[tuple[int, int, bytes
 
 def split_sparse(data: bytes, limit: int) -> list[bytes]:
 	blk_sz, total_blks, chunks = parse_sparse(data)
-	# leave room for file header + a leading DONT_CARE + last-byte trick
+	# file header + leading DONT_CARE + trailing DONT_CARE + 1-byte pad
 	budget = max(limit - 64 * 1024, 256 * 1024)
+	max_raw = budget - 28 - 24
+	max_raw = max((max_raw // blk_sz) * blk_sz, blk_sz)
+
+	flat: list[tuple[int, int, bytes]] = []
+	for ctype, chunk_sz, payload in chunks:
+		if ctype == CHUNK_RAW and len(payload) > max_raw:
+			off = 0
+			left_blks = chunk_sz
+			while off < len(payload):
+				n = min(max_raw, len(payload) - off)
+				n = (n // blk_sz) * blk_sz or min(blk_sz, len(payload) - off)
+				nb = n // blk_sz
+				flat.append((CHUNK_RAW, nb, payload[off : off + n]))
+				off += n
+				left_blks -= nb
+			if left_blks > 0:
+				flat.append((CHUNK_DONT_CARE, left_blks, b""))
+		else:
+			flat.append((ctype, chunk_sz, payload))
+
 	pieces: list[bytes] = []
 	skipped = 0
 	cur: list[tuple[int, int, bytes]] = []
@@ -291,12 +386,14 @@ def split_sparse(data: bytes, limit: int) -> list[bytes]:
 		cur = []
 		cur_bytes = 28
 
-	for chunk in chunks:
+	for chunk in flat:
 		need = 12 + len(chunk[2])
 		if cur and cur_bytes + need > budget:
 			flush()
 		if 28 + 12 + need > budget and not cur:
-			raise SystemExit(f"sparse chunk {need} bytes bigger than download budget {budget}")
+			raise SystemExit(
+				f"sparse chunk {need} bytes bigger than download budget {budget}"
+			)
 		cur.append(chunk)
 		cur_bytes += need
 	flush()

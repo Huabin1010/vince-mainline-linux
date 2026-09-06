@@ -45,14 +45,14 @@ Vince 走 **LK**（和 gemini 同类，不是 ginkgo 的 ABL）。DTB 打在 `bo
 ./scripts/build-bootimg.sh
 ```
 
-进了 LK（USB `18d1:d00d`，走小米 Hub）之后日常只刷 boot：
+进了 LK（**USB 2.0**，`18d1:d00d`）之后日常只刷 boot：
 
 ```bash
-python3 scripts/fb-usb.py flash boot out/boot.img
-python3 scripts/fb-usb.py reboot
+fastboot flash boot out/boot.img
+fastboot reboot
 ```
 
-第一次把 Ubuntu 装到 userdata 才刷 rootfs，见 [刷机教程](docs/zh-CN/flash-guide.md)。
+骁龙 **625 的 USB 3.x 和这颗 LK 不兼容**，刷机必须 USB 2.0。第一次把 Ubuntu 装到 userdata 才刷 rootfs，见 [刷机教程](docs/zh-CN/flash-guide.md)。
 
 仓库里 **没有** root 密码。放到 gitignore 的 `rootfs-overlay/etc/vince-root-password`（可参考 `.example`），或导出 `VINCE_ROOT_PASSWORD`。
 
