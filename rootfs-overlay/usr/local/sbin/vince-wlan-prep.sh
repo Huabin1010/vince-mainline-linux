@@ -11,12 +11,25 @@ mkdir -p "$DEST/prima" "$MNT" "$(dirname "$LOG")"
 
 log() { echo "$(date -Is 2>/dev/null || date) $*" >>"$LOG"; }
 
+persist_dev=""
+for d in /dev/disk/by-partlabel/persist /dev/mmcblk0p26; do
+	[ -e "$d" ] || continue
+	persist_dev=$d
+	break
+done
+if [ -z "$persist_dev" ]; then
+	log "no persist block device"
+	exit 0
+fi
+
 need_umount=0
 if [ ! -f "$MNT/wlan_mac.bin" ]; then
-	if mount -o ro /dev/disk/by-partlabel/persist "$MNT" 2>/dev/null; then
+	if mountpoint -q "$MNT" 2>/dev/null; then
+		:
+	elif mount -o ro "$persist_dev" "$MNT" 2>/dev/null; then
 		need_umount=1
 	else
-		log "persist mount failed"
+		log "persist mount failed ($persist_dev)"
 		exit 0
 	fi
 fi
@@ -29,13 +42,13 @@ if [ -s "$MNT/wlan_mac.bin" ]; then
 	if [ "$sz" = 6 ]; then
 		mv -f "$tmp" "$DEST/mac.bin"
 		sync "$DEST/mac.bin" 2>/dev/null || sync
-		log "staged mac.bin $sz bytes $(od -An -tx1 "$DEST/mac.bin" | tr -s ' ')"
+		log "staged mac.bin from $persist_dev $(od -An -tx1 "$DEST/mac.bin" | tr -s ' ')"
 	else
 		log "mac.bin tmp size '$sz'"
 		rm -f "$tmp"
 	fi
 else
-	log "persist wlan_mac.bin missing"
+	log "persist wlan_mac.bin missing on $persist_dev"
 fi
 
 nv=""

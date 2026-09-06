@@ -97,6 +97,7 @@ static int list_scroll, list_scroll_tgt;
 static enum sheet sheet, sheet_tgt;
 static float sheet_t, sheet_from, sheet_goal = -1.f;
 static uint64_t t_sheet;
+#define SIGNAL_DBM_UNKNOWN (-128)
 static struct wifi wifi;
 static struct ap aps[MAX_AP];
 static int nap, selected_ap = -1, hover_ap = -1;
@@ -847,41 +848,78 @@ static void sample_temp(void)
 	gpu_temp_c = best_gpu;
 }
 
-static char batt_ua_path[192], batt_uv_path[192], batt_cap_path[192];
-static char batt_st_path[192];
-static char usb_ua_path[192], usb_uv_path[192];
-static int batt_cached, batt_adc_started;
+static char batt_cap_path[192];
+static char batt_ua_path[192], batt_uv_path[192];
+static char usb_online_path[192];
+static uint64_t t_batt_pwr;
 
-static void batt_compute_mw(void)
+static void batt_discover(void)
 {
-	long ua = -1, uv = -1, usb_ua = -1, usb_uv = -1;
-	long long p_uw = 0;
+	DIR *d = opendir("/sys/class/power_supply");
+	struct dirent *ent;
+
+	if (!d)
+		return;
+	while ((ent = readdir(d))) {
+		char path[192], typ[32];
+		int fd;
+		ssize_t n;
+
+		if (ent->d_name[0] == '.')
+			continue;
+		snprintf(path, sizeof(path), "/sys/class/power_supply/%s/type",
+			 ent->d_name);
+		fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		n = read(fd, typ, sizeof(typ) - 1);
+		close(fd);
+		if (n <= 0)
+			continue;
+		typ[n] = 0;
+		if (!strncmp(typ, "Battery", 7) && !batt_cap_path[0]) {
+			snprintf(batt_cap_path, sizeof(batt_cap_path),
+				 "/sys/class/power_supply/%s/capacity",
+				 ent->d_name);
+			snprintf(batt_ua_path, sizeof(batt_ua_path),
+				 "/sys/class/power_supply/%s/current_now",
+				 ent->d_name);
+			snprintf(batt_uv_path, sizeof(batt_uv_path),
+				 "/sys/class/power_supply/%s/voltage_now",
+				 ent->d_name);
+		} else if (!strncmp(typ, "USB", 3) && !usb_online_path[0]) {
+			snprintf(usb_online_path, sizeof(usb_online_path),
+				 "/sys/class/power_supply/%s/online",
+				 ent->d_name);
+		}
+	}
+	closedir(d);
+}
+
+static void sample_batt_power(void)
+{
+	long ua = -1, uv = -1;
+	long long p_uw;
 	int mw, mv, ma;
+
+	/* current_now + voltage_now can take ~1s on pmi8994_fg; never read
+	 * status or sample from a second thread (ABBA deadlock). */
+	if (t_batt_pwr && nsec_now() - t_batt_pwr < 10000000000ull)
+		return;
+	if (!batt_ua_path[0] && !batt_uv_path[0])
+		return;
+	t_batt_pwr = nsec_now();
 
 	if (batt_ua_path[0])
 		ua = read_long(batt_ua_path);
 	if (batt_uv_path[0])
 		uv = read_long(batt_uv_path);
-	if (usb_ua_path[0])
-		usb_ua = read_long(usb_ua_path);
-	if (usb_uv_path[0])
-		usb_uv = read_long(usb_uv_path);
-
-	if (uv >= 1000000 && ua != -1) {
-		p_uw = (long long)labs(ua) * (long long)uv;
-		mv = (int)(uv / 1000);
-		ma = (int)(ua / 1000);
-	} else if (usb_uv >= 1000000 && usb_ua != -1) {
-		p_uw = (long long)labs(usb_ua) * (long long)usb_uv;
-		mv = (int)(usb_uv / 1000);
-		ma = (int)(usb_ua / 1000);
-	} else if (uv >= 1000000) {
-		mv = (int)(uv / 1000);
-		ma = 0;
-		p_uw = 0;
-	} else {
+	if (uv < 1000000 || ua == -1)
 		return;
-	}
+
+	p_uw = (long long)labs(ua) * (long long)uv;
+	mv = (int)(uv / 1000);
+	ma = (int)(ua / 1000);
 	mw = (int)(p_uw / 1000000000ll);
 	if (mw != batt_mw || mv != batt_mv || ma != batt_ma) {
 		batt_mw = mw;
@@ -892,97 +930,28 @@ static void batt_compute_mw(void)
 	batt_ok = 1;
 }
 
-static void *batt_adc_loop(void *arg)
-{
-	(void)arg;
-	for (;;) {
-		batt_compute_mw();
-		usleep(500000);
-	}
-	return NULL;
-}
-
 static void sample_batt(void)
 {
 	long cap = -1;
-	char st[32];
-	int fd;
-	ssize_t n;
 
-	if (!batt_cached) {
-		DIR *d = opendir("/sys/class/power_supply");
-		struct dirent *ent;
+	if (!batt_cap_path[0])
+		batt_discover();
+	if (!batt_cap_path[0])
+		return;
 
-		if (d) {
-			while ((ent = readdir(d))) {
-				char path[192], typ[32];
+	cap = read_long(batt_cap_path);
+	if (cap >= 0 && cap <= 100)
+		batt_pct = (int)cap;
 
-				if (ent->d_name[0] == '.')
-					continue;
-				snprintf(path, sizeof(path), "/sys/class/power_supply/%s/type",
-					 ent->d_name);
-				fd = open(path, O_RDONLY | O_CLOEXEC);
-				if (fd < 0)
-					continue;
-				n = read(fd, typ, sizeof(typ) - 1);
-				close(fd);
-				if (n <= 0)
-					continue;
-				typ[n] = 0;
-				if (!strncmp(typ, "Battery", 7) && !batt_ua_path[0]) {
-					snprintf(batt_ua_path, sizeof(batt_ua_path),
-						 "/sys/class/power_supply/%s/current_now",
-						 ent->d_name);
-					snprintf(batt_uv_path, sizeof(batt_uv_path),
-						 "/sys/class/power_supply/%s/voltage_now",
-						 ent->d_name);
-					snprintf(batt_cap_path, sizeof(batt_cap_path),
-						 "/sys/class/power_supply/%s/capacity",
-						 ent->d_name);
-					snprintf(batt_st_path, sizeof(batt_st_path),
-						 "/sys/class/power_supply/%s/status",
-						 ent->d_name);
-				} else if ((!strncmp(typ, "USB", 3) ||
-					    !strncmp(typ, "Mains", 5)) &&
-					   !usb_ua_path[0]) {
-					snprintf(usb_ua_path, sizeof(usb_ua_path),
-						 "/sys/class/power_supply/%s/current_now",
-						 ent->d_name);
-					snprintf(usb_uv_path, sizeof(usb_uv_path),
-						 "/sys/class/power_supply/%s/voltage_now",
-						 ent->d_name);
-				}
-			}
-			closedir(d);
-		}
-		batt_cached = 1;
-	}
-	if (batt_cap_path[0]) {
-		cap = read_long(batt_cap_path);
-		if (cap >= 0 && cap <= 100)
-			batt_pct = (int)cap;
-	}
-	if (batt_st_path[0]) {
-		fd = open(batt_st_path, O_RDONLY | O_CLOEXEC);
-		if (fd >= 0) {
-			n = read(fd, st, sizeof(st) - 1);
-			close(fd);
-			if (n > 0) {
-				st[n] = 0;
-				batt_charging = (strncmp(st, "Charging", 8) == 0);
-			}
-		}
-	}
+	/* Never read Battery status/current_now/voltage_now: pmi8994_fg SRAM
+	 * access from userspace can block for seconds or deadlock the HUD. */
+	if (usb_online_path[0])
+		batt_charging = read_long(usb_online_path) > 0;
+
+	sample_batt_power();
+
 	if (batt_pct >= 0)
 		batt_ok = 1;
-	if (!batt_adc_started && (batt_uv_path[0] || usb_uv_path[0])) {
-		pthread_t th;
-
-		batt_adc_started = 1;
-		batt_compute_mw();
-		if (pthread_create(&th, NULL, batt_adc_loop, NULL) == 0)
-			pthread_detach(th);
-	}
 }
 
 static void sample_ram(void)
@@ -1322,7 +1291,10 @@ static int nm_ready(void)
 		return 0;
 	if (!access("/run/NetworkManager/NetworkManager.pid", F_OK))
 		return 1;
-	return !access("/run/NetworkManager/private", F_OK);
+	if (!access("/run/NetworkManager/private", F_OK))
+		return 1;
+	/* Ubuntu 26 / NM 1.52+: no pid file; runtime dir is enough. */
+	return !access("/run/NetworkManager/devices", F_OK);
 }
 
 static int start_nmcli(int kind, char *const argv[])
@@ -1654,6 +1626,7 @@ static void sample_ip(void)
 }
 
 static void apply_wifi_ssid(const char *s);
+static void unescape_field(char *s);
 
 static void apply_active_ap(void)
 {
@@ -1670,12 +1643,17 @@ static void apply_active_ap(void)
 		 * was overwriting -84 dBm (~36%) with a stale 10%/36% fight. */
 		if (aps[i].ssid[0])
 			apply_wifi_ssid(aps[i].ssid);
-		if (wifi.signal_dbm >= 0 && aps[i].signal > 0)
+		if (wifi.signal_dbm <= SIGNAL_DBM_UNKNOWN + 1 && aps[i].signal > 0)
 			wifi.signal = aps[i].signal;
 		if (aps[i].freq[0] && !wifi.freq[0])
 			snprintf(wifi.freq, sizeof(wifi.freq), "%s", aps[i].freq);
 		break;
 	}
+}
+
+static int signal_dbm_valid(void)
+{
+	return wifi.signal_dbm <= -20 && wifi.signal_dbm >= -120;
 }
 
 static int rssi_to_pct(int dbm)
@@ -1697,43 +1675,75 @@ static void apply_signal_dbm(int dbm)
 	wifi.signal = rssi_to_pct(dbm);
 }
 
+static void sample_signal_iw(void)
+{
+	char cmd[128], buf[512];
+	FILE *f;
+	int dbm;
+
+	if (!wifi.iface[0] || !wifi.connected)
+		return;
+	snprintf(cmd, sizeof(cmd), "iw dev %s link 2>/dev/null", wifi.iface);
+	f = popen(cmd, "r");
+	if (!f)
+		return;
+	while (fgets(buf, sizeof(buf), f)) {
+		char *p = strstr(buf, "SSID:");
+
+		if (p)
+			apply_wifi_ssid(p + 5);
+		p = strstr(buf, "signal:");
+		if (p && sscanf(p, "signal: %d", &dbm) == 1)
+			apply_signal_dbm(dbm);
+	}
+	pclose(f);
+}
+
 static void sample_signal(void)
 {
 	FILE *f;
 	char line[256];
+	int got = 0;
+	static uint64_t t_iw;
 
 	apply_active_ap();
 	if (!wifi.iface[0])
 		return;
 	f = fopen("/proc/net/wireless", "r");
-	if (!f)
-		return;
-	while (fgets(line, sizeof(line), f)) {
-		char *colon, *name;
-		int status = 0, link = 0, level = 0;
+	if (f) {
+		while (fgets(line, sizeof(line), f)) {
+			char *colon, *name;
+			int status = 0, link = 0, level = 0;
 
-		colon = strchr(line, ':');
-		if (!colon)
-			continue;
-		*colon = 0;
-		name = line;
-		while (*name == ' ' || *name == '\t')
-			name++;
-		if (strcmp(name, wifi.iface))
-			continue;
-		if (sscanf(colon + 1, "%x %d. %d.", &status, &link, &level) < 2)
+			colon = strchr(line, ':');
+			if (!colon)
+				continue;
+			*colon = 0;
+			name = line;
+			while (*name == ' ' || *name == '\t')
+				name++;
+			if (strcmp(name, wifi.iface))
+				continue;
+			if (sscanf(colon + 1, "%x %d. %d.", &status, &link, &level) < 2)
+				break;
+			if (level <= -20 && level >= -120)
+				apply_signal_dbm(level);
+			else if (signal_dbm_valid() && link > 0) {
+				if (link <= 70)
+					wifi.signal = clampi(link * 100 / 70, 0, 100);
+				else
+					wifi.signal = clampi(link, 0, 100);
+			}
+			got = 1;
 			break;
-		if (level <= -20 && level >= -120)
-			apply_signal_dbm(level);
-		else if (wifi.signal_dbm >= 0 && link > 0) {
-			if (link <= 70)
-				wifi.signal = clampi(link * 100 / 70, 0, 100);
-			else
-				wifi.signal = clampi(link, 0, 100);
 		}
-		break;
+		fclose(f);
 	}
-	fclose(f);
+	if (!got && wifi.connected &&
+	    (!t_iw || nsec_now() - t_iw >= 2000000000ull)) {
+		t_iw = nsec_now();
+		sample_signal_iw();
+	}
 }
 
 static void save_hud_conf(void)
@@ -2320,9 +2330,9 @@ static void kick_pending(void)
 		wifi_connect(pend_ssid, pend_pass, pend_sec);
 		return;
 	}
-	if (want_scan) {
-		want_scan = 0;
-		wifi_scan();
+	if (want_info) {
+		want_info = 0;
+		wifi_info();
 		return;
 	}
 	if (want_link) {
@@ -2330,9 +2340,9 @@ static void kick_pending(void)
 		wifi_link();
 		return;
 	}
-	if (want_info) {
-		want_info = 0;
-		wifi_info();
+	if (want_scan) {
+		want_scan = 0;
+		wifi_scan();
 	}
 }
 
@@ -2495,6 +2505,11 @@ static void parse_info(char *buf)
 			} else if (strstr(st, "connected")) {
 				wifi_up = 1;
 				wifi_busy = 0;
+				if (nf >= 4 && fields[3][0] &&
+				    strcmp(fields[3], "--")) {
+					unescape_field(fields[3]);
+					apply_wifi_ssid(fields[3]);
+				}
 			}
 		}
 		line = strtok_r(NULL, "\n", &save);
@@ -2520,7 +2535,8 @@ static void parse_info(char *buf)
 				t_assoc = nsec_now();
 		} else if (!wifi.busy && !connecting && !join_wait_live) {
 			t_assoc = 0;
-			wifi.signal_dbm = 0;
+			wifi.signal_dbm = SIGNAL_DBM_UNKNOWN;
+			wifi.signal = 0;
 		}
 	}
 }
@@ -2546,8 +2562,13 @@ static void sample_link(void)
 		return;
 	if (gw_forget_hold_connected(forget_ssid, 1, wifi.ssid))
 		return;
-	if (iface_ipv4(wifi.iface, ip, sizeof(ip)))
+	if (iface_ipv4(wifi.iface, ip, sizeof(ip))) {
 		snprintf(wifi.ip, sizeof(wifi.ip), "%s", ip);
+		wifi.connected = 1;
+		want_link = 1;
+		if (!wifi.ssid[0])
+			want_info = 1;
+	}
 }
 
 static void unescape_field(char *s)
@@ -2668,7 +2689,8 @@ static void parse_link(char *buf)
 				!strcmp(fields[0], "yes") ||
 				!strcmp(fields[0], "Yes"))) {
 			int sig = atoi(fields[1]);
-			if (wifi.signal_dbm >= 0 && sig > 0)
+
+			if (sig > 0 && wifi.signal_dbm <= SIGNAL_DBM_UNKNOWN + 1)
 				wifi.signal = clampi(sig, 0, 100);
 			if (fields[2][0] && strcmp(fields[2], "--"))
 				snprintf(wifi.freq, sizeof(wifi.freq), "%s", fields[2]);
@@ -2729,7 +2751,8 @@ static void poll_job(void)
 				want_info = 1;
 		} else if (kind == 0) {
 			want_info = 1;
-			want_scan = 1;
+			if (sheet_tgt == SHEET_LIST)
+				want_scan = 1;
 		} else if (kind == 3) {
 			int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 1;
 			struct gw_connect_in cin;
@@ -3491,9 +3514,14 @@ static void tap(int x, int y)
 		if (hit(x, y, cx + cw - 240, y0 + 108, 220, 80)) {
 			if (connecting)
 				return;
-			wifi_scan();
-			snprintf(status_line, sizeof(status_line), "%s",
-				 T("正在扫描…", "Scanning…"));
+			if (nm_ready()) {
+				want_scan = 1;
+				snprintf(status_line, sizeof(status_line), "%s",
+					 T("正在扫描…", "Scanning…"));
+			} else {
+				snprintf(status_line, sizeof(status_line), "%s",
+					 T("网络服务启动中…", "Starting network service…"));
+			}
 			return;
 		}
 		for (i = 0; i < nap; i++) {
@@ -3516,11 +3544,14 @@ static void tap(int x, int y)
 			return;
 		sheet_tgt = SHEET_LIST;
 		if (nap == 0) {
-			if (nm_ready())
-				wifi_scan();
-			else
+			if (nm_ready()) {
+				want_scan = 1;
+				snprintf(status_line, sizeof(status_line), "%s",
+					 T("正在扫描…", "Scanning…"));
+			} else {
 				snprintf(status_line, sizeof(status_line), "%s",
 					 T("网络服务启动中…", "Starting network service…"));
+			}
 		}
 		return;
 	}
@@ -4421,8 +4452,10 @@ static void draw_home(void)
 		snprintf(line, sizeof(line), "%s  %s  ·  %s  %.2f W",
 			 T("已运行", "up"), up, T("功耗", "PWR"), batt_mw / 1000.0f);
 	else if (batt_pct >= 0)
-		snprintf(line, sizeof(line), "%s  %s  ·  %d%%",
-			 T("已运行", "up"), up, batt_pct);
+		snprintf(line, sizeof(line), "%s  %s  ·  %s%d%%",
+			 T("已运行", "up"), up,
+			 batt_charging ? T("充电 ", "Chg ") : "",
+			 batt_pct);
 	else
 		snprintf(line, sizeof(line), "%s  %s", T("已运行", "up"), up);
 	draw_text(&font_body, 48, 140, line, px(140, 150, 165));
@@ -4452,10 +4485,10 @@ static void draw_home(void)
 		draw_text_fit(&font_title, 80, y + 88, W - 180,
 			      display_ssid(), px(245, 248, 252));
 		draw_signal(80, y + 152, wifi.signal);
-		if (wifi.signal_dbm < 0 && band[0])
+		if (signal_dbm_valid() && band[0])
 			snprintf(line, sizeof(line), "%d%%  ·  %d dBm  ·  %s",
 				 wifi.signal, wifi.signal_dbm, band);
-		else if (wifi.signal_dbm < 0)
+		else if (signal_dbm_valid())
 			snprintf(line, sizeof(line), "%d%%  ·  %d dBm",
 				 wifi.signal, wifi.signal_dbm);
 		else if (band[0])
@@ -4613,7 +4646,7 @@ static void draw_detail_sheet(int y0)
 
 	sync_selected_ap();
 	fmt_band(band, sizeof(band), selected_freq[0] ? selected_freq : wifi.freq);
-	if (wifi.signal_dbm < 0 && cur)
+	if (signal_dbm_valid() && cur)
 		snprintf(sig, sizeof(sig), "%d%%  ·  %d dBm",
 			 selected_signal ? selected_signal : wifi.signal, wifi.signal_dbm);
 	else if (selected_signal)
@@ -4825,6 +4858,7 @@ int main(void)
 	reset_touch();
 	scan_input();
 	hud_gl_set_idle(drain_inputs);
+	wifi.signal_dbm = SIGNAL_DBM_UNKNOWN;
 	sample_cpu();
 	sample_ram();
 	sample_gpu();
@@ -4832,6 +4866,8 @@ int main(void)
 	sample_batt();
 	rfkill_unblock();
 	sysfs_wifi();
+	if (nm_ready())
+		want_info = 1;
 	sample_link();
 	sample_ip();
 	sample_signal();
@@ -4996,10 +5032,17 @@ int main(void)
 			if (nm_ready()) {
 				if (!nm_was) {
 					nm_was = 1;
+					want_info = 1;
 					wifi_radio();
-					if (sheet_tgt == SHEET_LIST && nap == 0)
+					if (sheet_tgt == SHEET_LIST && nap == 0) {
 						want_scan = 1;
+						snprintf(status_line, sizeof(status_line), "%s",
+							 T("正在扫描…", "Scanning…"));
+					}
 					dirty();
+				} else if (sheet_tgt == SHEET_LIST && nap == 0 &&
+					   !status_line[0] && job_pid < 0) {
+					want_scan = 1;
 				}
 			} else {
 				nm_was = 0;
@@ -5010,6 +5053,15 @@ int main(void)
 				wifi_scan();
 				t_scan = now;
 				did_met = 2;
+			} else if (wifi.connected && !wifi.ssid[0]) {
+				want_info = 1;
+				want_link = 1;
+				t_wifi = now;
+				did_met = 3;
+			} else if (wifi.connected && now - t_wifi > 3000000000ull) {
+				want_link = 1;
+				t_wifi = now;
+				did_met = 3;
 			} else if (now - t_wifi > 5000000000ull) {
 				wifi_info();
 				t_wifi = now;
