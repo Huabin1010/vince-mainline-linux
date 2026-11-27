@@ -27,7 +27,7 @@ if [[ -d "$ROOT/rootfs-overlay" ]]; then
 	mkdir -p "$STAGING/overlay/etc/systemd/system/"{sysinit.target.wants,multi-user.target.wants,getty.target.wants}
 	mkdir -p "$STAGING/overlay/usr/local/sbin"
 
-	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh vince-docker-prep.sh vince-wlan-start.sh vince-gpu-libs.sh vince-wifi-tune.sh; do
+	for f in display-unblank.sh vince-wifi-connect.sh reboot-fastboot vince-wlan-mac.sh vince-wlan-prep.sh vince-docker-prep.sh vince-wlan-start.sh vince-gpu-libs.sh vince-wifi-tune.sh vince-wifi-watchdog.sh; do
 		if [[ -f "$STAGING/overlay/usr/local/sbin/$f" ]]; then
 			chmod 755 "$STAGING/overlay/usr/local/sbin/$f"
 		fi

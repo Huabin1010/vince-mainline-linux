@@ -1,0 +1,14 @@
+[Unit]
+Description=Vince: reassociate Wi-Fi when RX is stuck at MCS 0
+After=NetworkManager.service vince-wifi-tune.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/vince-wifi-watchdog.sh
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

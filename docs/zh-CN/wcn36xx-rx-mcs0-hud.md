@@ -228,6 +228,9 @@ wcn36xx_rx : GIC-0 178 Level   计数约 6.8e5，全部在 CPU0
 | `linux/drivers/net/wireless/ath/wcn36xx/smd.c` | `sta==NULL` 时若 wiphy 该 band 支持 HT → `nw_type=11N`、`ht=1` |
 | `initramfs/vince-status.c` | **禁止**熄屏写 `powersave`；后来还有降帧/`nice 10`（亮屏 5G 仍约 6 Mbps） |
 | `rootfs-overlay/.../vince-wifi-tune.sh` | 关 GRO、加大 `netdev_max_backlog`/`rmem`、写 `schedutil` |
+| `rootfs-overlay/usr/local/sbin/vince-wifi-watchdog.sh` + `vince-wifi-watchdog.service` | 2026-11-27：每 15 s 看 `iw` 的 RX，连续 4 次 MCS 0 就 `nmcli connection up` 当前连接；冷却 300 s，重关联没稳住则翻倍到最多 3600 s；日志写 `/dev/kmsg`（`dmesg \| grep vince-wifi-watchdog`） |
+
+看门狗只看 MCS，不看字节数：卡在 MCS 0 时每 15 s 只收到 17–53 KB，和空闲背景流量（16–35 KB）分不开。2026-11-27 实测：重启后 RX 又落到 MCS 0（约 38 KB/s），看门狗约 60 s 后重关联，RX 回到 MCS 7 40 MHz，下载约 520 KB/s 起。
 
 注意：`make O=$KBUILD_OUTPUT M=drivers/net/wireless/ath/wcn36xx` 产出的 `.ko` 在 **源码树** `linux/drivers/.../wcn36xx.ko`，不一定更新 `out/kernel/` 或 `out/modules/`。`build-initramfs.sh` 从 `out/modules` 拷模块进 overlay。曾经把旧 md5 `32180cd0…` 的 ko 刷进设备，新逻辑（`e3523f6d…`）没生效，`config bss` 仍先 `ht=0`。要以 `md5sum` 和 `dmesg` 为准。
 
@@ -240,7 +243,7 @@ wcn36xx_rx : GIC-0 178 Level   计数约 6.8e5，全部在 CPU0
 3. 把 `wcn36xx_rx` 绑到 CPU7 **更差**（1.7 Mbps，8 s 内 IRQ 只跳 ~100 次）。`IRQF_ONESHOT` + Level 不能靠 affinity 修。
 4. `vince-wifi-tune.service` 实际是 disabled、脚本无 `+x`；GRO 仍 on。不是 6 Mbps 主因。
 5. 2.4 GHz 在 HUD 开着时结果不稳定。
-6. AP 锁 MCS 0 之后必须重关联；驱动侧没有 kick BA / 重协商。
+6. AP 锁 MCS 0 之后必须重关联；驱动侧没有 kick BA / 重协商。现在由 `vince-wifi-watchdog` 自动重关联（会断网几秒），根因仍未修。
 
 内核方案（NAPI、MDP 投票、WCSS ICC）见 [wcn36xx-rx-kernel-fix-plan.md](wcn36xx-rx-kernel-fix-plan.md)。
 
